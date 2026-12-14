@@ -1,0 +1,676 @@
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n||0).toLocaleString('es-CO');
+const short=n=>Math.abs(n)>=1e6?'$'+(n/1e6).toLocaleString('es-CO',{maximumFractionDigits:1})+' M':money(n);
+const pct=n=>isFinite(n)?(n*100).toLocaleString('es-CO',{maximumFractionDigits:1})+'%':'—';
+const dlabel=s=>{const d=new Date(Math.round((s-25569)*864e5));return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')};
+const ym=s=>{const d=new Date(Math.round((s-25569)*864e5));return d.getUTCFullYear()*12+d.getUTCMonth()};
+const num=v=>typeof v==='number'&&isFinite(v)?v:0;
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+let M=null;
+const UI={tab:'alertas',sev:0,cat:'',dsel:0,sinSub:false,fp:'',estado:'',q:{punto:'',vend:'',texto:'',desde:'',hasta:'',grupo:'cliente'},sim:store.get('sim',{}),sel:null,day:null,ar:'',as:'',per:'mes',extra:0};
+
+/* ---------- lectura del Excel ---------- */
+function parse(buf){
+  const wb=XLSX.read(buf,{type:'array',cellFormula:false,cellHTML:false,cellText:false});
+  const find=n=>{const k=wb.SheetNames.find(s=>s.trim().toLowerCase()===n.toLowerCase());if(!k)throw new Error('Falta la hoja "'+n+'"');return XLSX.utils.sheet_to_json(wb.Sheets[k],{header:1,raw:true,defval:null,range:'A1:'+XLSX.utils.encode_cell({r:XLSX.utils.decode_range(wb.Sheets[k]['!ref']).e.r,c:25})})};
+  const panel=find('Panel'), ej=find('ejecucion'), dh=find('Dias Habiles'), par=find('Parametros'), mt=find(wb.SheetNames.some(n=>n.trim().toLowerCase()==='comisiones')?'comisiones':'metas');
+  const H=ej[0].map(h=>String(h||'').trim().toLowerCase());
+  const col=n=>{const i=H.findIndex(h=>h.startsWith(n));if(i<0)throw new Error('En "ejecucion" falta la columna '+n);return i};
+  const c={v:col('vendedor'),doc:col('documento'),f:col('fecha'),t:col('tercero'),d:col('descrip'),q:col('cantidad'),n:col('venta neta'),tipo:col('tipo doc'),k:col('clave'),a:col('área')};
+  let rows=ej.slice(1).filter(r=>r[c.v]&&typeof r[c.f]==='number').map(r=>({v:r[c.v],doc:r[c.doc],f:Math.floor(r[c.f]),t:r[c.t]||'',d:r[c.d]||'',q:num(r[c.q]),n:num(r[c.n]),tipo:r[c.tipo],k:String(r[c.k]||''),a:String(r[c.a]||'')}));
+  if(!rows.length)throw new Error('La hoja "ejecucion" no tiene ventas');
+  const max=rows.reduce((m,r)=>Math.max(m,r.f),0), mes=ym(max);
+  rows=rows.filter(r=>ym(r.f)===mes);
+  const days=dh.slice(13,44).filter(r=>typeof r[1]==='number').map(r=>({f:r[1],tipo:r[3],w:num(r[4])}));
+  if(!days.length||ym(days[0].f)!==mes)throw new Error('Los días hábiles no corresponden al mes de las ventas. Abra el Excel, deje que recalcule y guarde.');
+  const corte=Math.min(max,days[days.length-1].f);
+  const total=days.reduce((s,d)=>s+d.w,0), trans=days.filter(d=>d.f<=corte).reduce((s,d)=>s+d.w,0);
+  // tablas del Panel
+  const hp=panel.findIndex(r=>r[1]==='Punto'&&r[2]==='Meta mes'), ha=panel.findIndex(r=>r[1]==='Punto'&&r[2]==='Asesor');
+  if(hp<0||ha<0)throw new Error('No encontré las tablas de puntos y asesores en "Panel"');
+  const puntos=[];let tot=null;
+  for(let i=hp+1;i<ha;i++){const r=panel[i];if(!r[1])continue;if(String(r[1]).startsWith('Total')){tot=r;break}puntos.push({p:r[1],meta:num(r[2])})}
+  if(!tot)throw new Error('Falta la fila "Total equipo" en Panel (¿el Excel se guardó sin recalcular?)');
+  const lineas=[];
+  for(let i=ha+1;i<panel.length;i++){const r=panel[i];if(!r[1]||!r[2])break;lineas.push({p:r[1],n:r[2],meta:num(r[3]),key:r[1]+'|'+r[2]})}
+  // semáforo y comisiones
+  const pv=label=>{const r=par.find(r=>String(r[7]||'').startsWith(label));return r?r[8]:null};
+  const verde=pv('Verde')??1, amarillo=pv('Amarillo')??0.85;
+  const hc=par.findIndex(r=>r[0]==='Punto / Cumplimiento');
+  const escala={};if(hc>=0){const th=par[hc].slice(1,5);for(let i=hc+1;i<par.length&&par[i][0]&&typeof par[i][1]==='number';i++)escala[par[i][0]]=th.map((t,j)=>[num(t),num(par[i][1+j])])}
+  let lider=null;const th=mt[1],pc=mt[2];
+  if(th&&pc&&String(mt[0][12]||'').startsWith('Líder'))lider={punto:'Placa Centro',esc:[14,15,16,17,18].map(j=>[num(th[j]),num(pc[j])/100])};
+  const festivos=par.slice(17).map(r=>r[0]).filter(v=>typeof v==='number');
+  const mesMeta=String(mt[0][1]||''),mesAviso=String(mt[0][2]||'');
+  const xl={venta:num(tot[4]),meta:num(tot[2]),proy:num(tot[6]),com:num(panel[9]&&panel[9][5])};
+  return {festivos,mesMeta,mesAviso,all:rows.filter(r=>r.f<=corte),rows:rows.filter(r=>r.f<=corte),max:corte,days,corte,total,trans,rest:total-trans,puntos,lineas,verde,amarillo,escala,lider,xl};
+}
+
+/* ---------- cálculos ---------- */
+const rate=(esc,c)=>(esc||[]).reduce((a,[t,p])=>c+1e-9>=t?p:a,0);
+const estado=(meta,proy)=>!meta?['Sin meta','n']:proy/meta>=M.verde?['En meta','g']:proy/meta>=M.amarillo?['En riesgo','y']:['Crítico','r'];
+function calc(meta,venta){
+  const esp=meta*M.trans/M.total, proy=M.trans?venta/M.trans*M.total:0, falta=Math.max(meta-venta,0);
+  return {meta,venta,esp,proy,falta,vsEsp:esp?venta/esp:NaN,av:meta?venta/meta:NaN,pp:meta?proy/meta:NaN,dia:M.rest?falta/M.rest:falta,est:estado(meta,proy)};
+}
+const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
+function model(sim){
+  const ov=sim?UI.sim:{};
+  const lineas=M.lineas.map(l=>{const meta=ov[l.key]??l.meta;const r=calc(meta,sum(M.rows.filter(x=>x.k===l.key),x=>x.n));
+    r.com=meta?rate(M.escala[l.p],r.pp)*r.proy:0;return {...l,...r}});
+  const puntos=M.puntos.map(p=>{const ls=lineas.filter(l=>l.p===p.p);
+    const base=sum(M.lineas.filter(l=>l.p===p.p),l=>l.meta), cambio=sum(ls,l=>l.meta)-base;
+    const r=calc(Math.max(p.meta+cambio,0),sum(M.rows.filter(x=>x.a===p.p),x=>x.n));
+    r.com=sum(ls,l=>l.com);
+    r.lider=M.lider&&M.lider.punto===p.p&&r.meta?rate(M.lider.esc,r.pp)*r.proy:0;r.com+=r.lider;
+    return {...p,...r}});
+  const inc=puntos.filter(p=>!(UI.sinSub&&!p.meta));
+  const t=calc(sum(inc,p=>p.meta),sum(inc,p=>p.venta));t.com=sum(puntos,p=>p.com);
+  return {lineas,puntos,t};
+}
+
+/* ---------- vistas ---------- */
+const badge=e=>`<span class="b ${e[1]}">${{g:'✓',y:'▲',r:'✕',n:'•'}[e[1]]} ${e[0]}</span>`;
+const bar=(v,e,mark)=>`<div class="bar"><i class="${e[1]}" style="width:${Math.max(0,Math.min((v||0)*100,100))}%"></i>${mark!=null?`<u style="left:${Math.min(mark*100,100)}%"></u>`:''}</div>`;
+const kpi=(l,v,s,cls='')=>`<div class="kpi ${cls}"><small>${l}</small><b>${v}</b><span>${s}</span></div>`;
+const opts=(a,s)=>a.map(x=>`<option ${x===s?'selected':''} value="${esc(x)}">${esc(x)}</option>`).join('');
+function alerts(m){
+  const a=[];
+  const sm=m.puntos.filter(p=>!p.meta&&p.venta);
+  if(sm.length){const con=calc(m.t.meta,sum(m.puntos.filter(p=>p.meta),p=>p.venta));
+    a.push(`<b>${esc(sm.map(p=>p.p).join(', '))}</b> vende ${short(sum(sm,p=>p.venta))} y no tiene meta. Sumándolo, el equipo proyecta <b>${pct(calc(m.t.meta,sum(m.puntos,p=>p.venta)).pp)}</b>; sin él, <b>${pct(con.pp)}</b>.`)}
+  m.lineas.filter(l=>l.meta&&/vacante/i.test(l.n)).forEach(l=>a.push(`${esc(l.p)}: cuota vacante de ${short(l.meta)} sin responsable.`));
+  const cero=M.days.filter(d=>d.f<=M.corte&&d.w>0&&!M.rows.some(r=>r.f===d.f));
+  if(cero.length)a.push(`Días hábiles sin ventas registradas: <b>${cero.map(d=>dlabel(d.f)).join(', ')}</b>. Verifique si falta cargar información.`);
+  const sa=sum(M.rows.filter(r=>!M.puntos.some(p=>p.p===r.a)),r=>r.n);if(sa)a.push(`${money(sa)} en ventas sin punto asignado (hoja Asesores).`);
+  return a.length?`<div class="card warn"><h3>Alertas</h3><ul>${a.map(x=>`<li>${x}</li>`).join('')}</ul></div>`:'';
+}
+/* alcance seleccionado: equipo, área o asesor */
+function scope(){
+  const m=model(),l=UI.as&&m.lineas.find(x=>x.key===UI.as),p=!l&&UI.ar&&m.puntos.find(x=>x.p===UI.ar);
+  const sinMeta=a=>UI.sinSub&&!(M.puntos.find(x=>x.p===a)||{}).meta;
+  const inc=l?r=>r.k===l.key:p?r=>r.a===p.p:r=>!sinMeta(r.a);
+  const s=l?{...l,name:l.n+' · '+l.p}:p?{...p,name:p.p}:{...m.t,name:'Todo el equipo'};
+  return {...s,m,inc,linea:l,rows:M.rows.filter(inc)};
+}
+function serie(s){
+  let av=0,ae=0;const byDay=new Map();s.rows.forEach(r=>byDay.set(r.f,(byDay.get(r.f)||0)+r.n));
+  return M.days.map(d=>{const md=s.meta*d.w/M.total,v=byDay.get(d.f)||0,past=d.f<=M.corte;ae+=md;if(past)av+=v;return {f:d.f,w:d.w,md,v,ae,av:past?av:null,past}});
+}
+function timeline(s){
+  const D=serie(s),ult=D.filter(d=>d.past).length-1,ritmo=M.trans?s.venta/M.trans:0;
+  let acum=0;const tw=D.map((d,i)=>{if(i>ult)acum+=d.w;return acum});
+  const proy=D.map((d,i)=>i<ult?null:s.venta+ritmo*tw[i]);
+  const need=D.map((d,i)=>i<ult||!s.meta?null:s.venta+(M.rest?Math.max(s.meta-s.venta,0)/M.rest*tw[i]:0));
+  const W=900,H=300,L=64,R=92,B=24,top=Math.max(s.meta,s.proy,s.venta,1)*1.08,X=i=>L+i*(W-L-R)/(D.length-1),Y=v=>H-B-v/top*(H-B-10);
+  const path=a=>a.map((v,i)=>v==null?'':(a[i-1]==null?'M':'L')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join('');
+  const ends=[[proy.at(-1),'Proyección '],...(s.meta?[[s.meta,'Meta ']]:[])].sort((a,b)=>b[0]-a[0]);
+  let last=-99;const lbl=ends.map(([v,t])=>{const y=Math.max(Y(v),last+26);last=y;return `<text x="${W-R+6}" y="${y}">${t}</text><text x="${W-R+6}" y="${y+12}" class="val">${short(v)}</text>`}).join('');
+  const step=(W-L-R)/(D.length-1);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Línea de tiempo de venta, meta y proyección">
+  ${[0,.25,.5,.75,1].map(q=>`<line x1="${L}" x2="${W-R}" y1="${Y(top*q)}" y2="${Y(top*q)}" class="gr"/><text x="${L-6}" y="${Y(top*q)+4}" text-anchor="end">${short(top*q)}</text>`).join('')}
+  ${D.map((d,i)=>i%5?'':`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${dlabel(d.f)}</text>`).join('')}
+  <line x1="${X(ult)}" x2="${X(ult)}" y1="8" y2="${H-B}" class="gr" style="stroke:#8a8f98"/><text x="${X(ult)+4}" y="16">corte</text>
+  <path d="${path(D.map(d=>s.meta?d.ae:null))}" class="le"/><path d="${path(need)}" class="ln"/><path d="${path(proy)}" class="lp"/><path d="${path(D.map(d=>d.av))}" class="lr" fill="none"/>
+  ${ult>=0?`<circle cx="${X(ult)}" cy="${Y(s.venta)}" r="5" class="pt"/>`:''}${lbl}
+  ${D.map((d,i)=>`<rect class="hit" x="${X(i)-step/2}" y="0" width="${step}" height="${H-B}" ${d.past?`data-day="${d.f}"`:''} data-tip="${dlabel(d.f)}|${d.past?'Vamos: '+money(d.av)+'|Venta del día: '+money(d.v):'Proyectado: '+money(proy[i])}${s.meta?'|Deberíamos ir: '+money(d.ae):''}"/>`).join('')}</svg>
+  <div class="leg"><span class="k1"></span>Cómo vamos <span class="k2"></span>Cómo deberíamos ir <span class="kp"></span>Proyección al ritmo actual <span class="kn"></span>Camino para cumplir</div>`;
+}
+function diario(s){
+  const D=serie(s);
+  const W=560,H=240,L=64,B=24,top=Math.max(...D.map(d=>Math.max(d.v,d.md)),1)*1.08,bw=(W-L-8)/D.length,Y=v=>H-B-Math.max(v,0)/top*(H-B-8);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Venta diaria frente a meta diaria">
+  ${[0,.5,1].map(q=>`<line x1="${L}" x2="${W-8}" y1="${Y(top*q)}" y2="${Y(top*q)}" class="gr"/><text x="${L-6}" y="${Y(top*q)+4}" text-anchor="end">${short(top*q)}</text>`).join('')}
+  ${D.map((d,i)=>{const x=L+i*bw,y=Y(d.v),h=H-B-y,r=Math.min(4,h,bw/3);return (d.past&&h>0?`<path d="M${x+2} ${H-B}V${y+r}q0-${r} ${r}-${r}H${x+bw-2-r}q${r} 0 ${r} ${r}V${H-B}Z" fill="${!s.meta||d.v>=d.md?'#2a78d6':'#86b6ef'}"/>`:'')+(s.meta&&d.md?`<line x1="${x+1}" x2="${x+bw-1}" y1="${Y(d.md)}" y2="${Y(d.md)}" stroke="#17241f" stroke-width="2"/>`:'')+(i%7?'':`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle">${dlabel(d.f)}</text>`)+`<rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" ${d.past?`data-day="${d.f}"`:''} data-tip="${dlabel(d.f)}|Venta: ${d.past?money(d.v):'pendiente'}|Meta del día: ${money(d.md)}"/>`}).join('')}</svg>
+  <div class="leg"><span style="background:#2a78d6"></span>Día que cumplió <span style="background:#86b6ef"></span>Por debajo <span style="background:#17241f"></span>Meta del día</div>`;
+}
+function gauge(s){
+  const v=s.meta?Math.min(s.pp,1.3):0,R=90,cx=120,cy=110,pt=(f,r=R)=>[cx-r*Math.cos(Math.PI*f/1.3),cy-r*Math.sin(Math.PI*f/1.3)];
+  const arc=(a,b)=>`M${pt(a)}A${R} ${R} 0 0 1 ${pt(b)}`,col={g:'#0ca30c',y:'#fab219',r:'#d03b3b',n:'#8a8f98'}[s.est[1]];
+  return `<svg viewBox="0 0 240 140" style="max-width:340px;display:block;margin:auto" role="img" aria-label="Proyección ${pct(s.pp)} de la meta">
+  <path d="${arc(0,1.3)}" fill="none" stroke="#e8edeb" stroke-width="18"/>${v>0?`<path d="${arc(0,v)}" fill="none" stroke="${col}" stroke-width="18"/>`:''}
+  <line x1="${pt(1,76)[0]}" y1="${pt(1,76)[1]}" x2="${pt(1,104)[0]}" y2="${pt(1,104)[1]}" stroke="#17241f" stroke-width="3"/><text x="${pt(1,114)[0]}" y="${pt(1,114)[1]}" text-anchor="middle">100%</text>
+  <text x="${cx}" y="${cy-8}" text-anchor="middle" style="font-size:28px;font-weight:700;fill:#17241f">${s.meta?pct(s.pp):'—'}</text><text x="${cx}" y="${cy+12}" text-anchor="middle">proyección de cierre</text></svg><div style="text-align:center">${badge(s.est)}</div>`;
+}
+function periodo(s){
+  const dow=f=>(new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7;
+  const ini={dia:M.corte,semana:M.corte-dow(M.corte),mes:M.days[0].f}[UI.per];
+  const v=sum(s.rows.filter(r=>r.f>=ini),r=>r.n),mt=s.meta*sum(M.days.filter(d=>d.f>=ini&&d.f<=M.corte),d=>d.w)/M.total;
+  return `<div class="card"><h3>Desempeño del período <span class="seg">${[['dia','Día'],['semana','Semana'],['mes','Mes a la fecha']].map(([k,t])=>`<button data-per="${k}" class="${UI.per===k?'on':''}">${t}</button>`).join(' ')}</span></h3>
+  <p>${dlabel(ini)} a ${dlabel(M.corte)}: vendido <b>${money(v)}</b>${s.meta?` de <b>${money(mt)}</b> que tocaba (${mt?pct(v/mt):'—'}). ${v>=mt?'Por encima en '+money(v-mt):'Faltan '+money(mt-v)}.`:' (sin meta).'}</p>${s.meta?bar(mt?v/mt:0,[0,v>=mt*M.verde?'g':v>=mt*M.amarillo?'y':'r']):''}</div>`;
+}
+function vTablero(){
+  const s=scope(),gap=s.venta-s.esp;
+  return `<h3>${esc(s.name)}</h3><div class="hero">
+  ${kpi('Cómo voy',money(s.venta),s.meta?pct(s.av)+' de la meta '+money(s.meta):'Sin meta asignada')}
+  ${kpi('Cómo debería ir a '+dlabel(M.corte),s.meta?money(s.esp):'—',s.meta?(gap>=0?'▲ Adelante '+money(gap):'▼ Atrás '+money(-gap)):'')}
+  ${kpi('Cómo cierro al ritmo actual',money(s.proy),s.meta?(s.proy>=s.meta?'▲ Sobra '+money(s.proy-s.meta):'▼ Faltarían '+money(s.meta-s.proy)):'')}</div>
+  <div class="kpis">${kpi('Comisión proyectada',money(s.com),'<a href="#" data-tab="comision">Ver cómo subirla</a>')}${kpi('Necesito vender por día',s.meta?money(s.dia):'—',M.rest+' días hábiles restantes')}${kpi('Ritmo actual por día',money(M.trans?s.venta/M.trans:0),s.meta&&M.trans&&s.venta?'Debe subir '+pct(Math.max(s.dia/(s.venta/M.trans)-1,0)):'')}${kpi('Clientes atendidos',new Set(s.rows.map(r=>r.t)).size,new Set(s.rows.map(r=>r.doc)).size+' documentos')}</div>
+  <div class="card"><h3>Línea de tiempo del mes <small>(clic en un día para ver cómo íbamos)</small></h3>${timeline(s)}</div>
+  <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>Velocímetro de cumplimiento</h3>${gauge(s)}</div></div>
+  ${periodo(s)}
+  ${!UI.ar&&!UI.as?`<label class="chk"><input type="checkbox" id="sinSub" ${UI.sinSub?'checked':''}> Excluir del total los puntos sin meta</label>${alerts(s.m)}`:''}`;
+}
+const rank=(items,attr)=>{const max=Math.max(...items.map(x=>x.pp||0),1.2);return items.sort((a,b)=>(b.pp||0)-(a.pp||0)).map(x=>`<div class="row" ${attr(x)} data-tip="${esc(x.n||x.p)}|Vamos: ${money(x.venta)}|Deberíamos ir: ${money(x.esp)}|Proyección: ${money(x.proy)}|Comisión: ${money(x.com)}"><span>${esc(x.n||x.p)}</span>${bar((x.pp||0)/max,x.est,1/max)}<em>${x.meta?pct(x.pp):'Sin meta'} ${badge(x.est).replace(/ (En meta|En riesgo|Crítico|Sin meta)</,'<')}</em></div>`).join('')};
+function calor(lines){
+  const ds=M.days.filter(d=>d.f<=M.corte&&d.w>0);
+  const color=q=>{const stops=['#d03b3b','#ec9a9a','#f0efec','#86b6ef','#2a78d6'];return stops[q<.4?0:q<.85?1:q<1.15?2:q<1.6?3:4]};
+  return `<div class="sc"><table class="heat"><tr><th>Asesor</th>${ds.map(d=>`<th>${dlabel(d.f).slice(0,2)}</th>`).join('')}</tr>${lines.filter(l=>l.meta).map(l=>`<tr><td>${esc(l.n)}</td>${ds.map(d=>{const v=sum(M.rows.filter(r=>r.f===d.f&&r.k===l.key),r=>r.n),md=l.meta*d.w/M.total;return `<td><i style="background:${color(v/md)}" data-day="${d.f}" data-tip="${esc(l.n)} · ${dlabel(d.f)}|Venta: ${money(v)}|Meta del día: ${money(md)}|${pct(v/md)}"></i></td>`}).join('')}</tr>`).join('')}</table></div>
+  <div class="leg"><span style="background:#d03b3b"></span>menos de 40% <span style="background:#ec9a9a"></span>40–85% <span style="background:#f0efec"></span>cerca de la meta <span style="background:#86b6ef"></span>115–160% <span style="background:#2a78d6"></span>más de 160%</div>`;
+}
+function vComparar(){
+  const m=model(),ls=m.lineas.filter(l=>!UI.ar||l.p===UI.ar);
+  return `<div class="grid2"><div class="card"><h3>Ranking por área <small>(proyección vs. meta)</small></h3>${rank([...m.puntos],p=>`data-punto="${esc(p.p)}"`)}</div>
+  <div class="card"><h3>Ranking por asesor</h3>${rank(ls.map(l=>({...l})),l=>`data-line="${esc(l.key)}"`)}</div></div>
+  <div class="card"><h3>Mapa diario: quién cumplió cada día</h3>${calor(ls)}</div>`;
+}
+/* comisiones */
+function extraHTML(){
+  const s=scope();if(!s.linea||!s.meta)return '';
+  const cierre=s.proy+UI.extra,pp=cierre/s.meta,c=rate(M.escala[s.linea.p],pp)*cierre;
+  return `<p>Si vendo <b>${money(UI.extra)}</b> por encima de mi ritmo, cierro en <b>${money(cierre)}</b> (${pct(pp)}) y mi comisión sería <b style="font-size:22px">${money(c)}</b></p>`;
+}
+function tiers(esc_,meta,venta,proy){
+  if(!meta)return '<p>Sin meta asignada: no hay comisión calculable.</p>';
+  if(!esc_.some(([,p])=>p))return '<p>El Excel no tiene porcentaje de comisión definido para esta área.</p>';
+  const pp=proy/meta,act=esc_.filter(([t])=>pp+1e-9>=t).length-1;
+  return `<div class="sc"><table class="tiers"><tr><th>Si cierro en</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>Ganaría</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel que proyecto':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p)}</b></td></tr>`}).join('')}</table></div>`;
+}
+function vComision(){
+  const s=scope(),ls=s.m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as));
+  const lid=s.m.puntos.find(p=>M.lider&&p.p===M.lider.punto),verLider=lid&&!UI.as&&(!UI.ar||UI.ar===lid.p);
+  const filas=ls.map(l=>({n:l.n,key:l.key,c:l.com,p:l.p}));if(verLider)filas.push({n:'Líder de '+lid.p,c:lid.lider,p:lid.p});
+  const max=Math.max(...filas.map(f=>f.c),1),next=s.linea&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.pp&&p);
+  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}
+  ${s.linea?kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Cerrando en '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior'):''}</div>
+  ${s.linea?`<div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>
+  <div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.proy,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div>`:'<div class="card">Elija un asesor (arriba o en la lista) para ver su escala y simular su comisión.</div>'}
+  ${verLider?`<div class="card"><h3>Líder de ${esc(lid.p)}</h3>${tiers(M.lider.esc,lid.meta,lid.venta,lid.proy)}</div>`:''}
+  <div class="card"><h3>Comisión proyectada por persona</h3>${filas.sort((a,b)=>b.c-a.c).map(f=>`<div class="row" ${f.key?`data-line="${esc(f.key)}"`:''}><span>${esc(f.n)}</span>${bar(f.c/max,[0,'n'])}<em>${money(f.c)}</em></div>`).join('')}</div>`;
+}
+
+function vAsesores(){
+  const m=model();
+  const ls=m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as)&&(!UI.estado||l.est[0]===UI.estado)).sort((a,b)=>(a.pp||0)-(b.pp||0));
+  const com=store.get('compromisos',{});
+  return `<div class="filters"><select id="fe"><option value="">Todos los estados</option>${opts(['Crítico','En riesgo','En meta','Sin meta'],UI.estado)}</select></div>
+  ${UI.sel?detalle(m):''}
+  <div class="card"><h3>Seguimiento por asesor <small>(de menor a mayor proyección; clic para ver detalle)</small></h3><div class="sc"><table><tr><th>Asesor</th><th>Punto</th><th>Meta</th><th>Venta</th><th>% meta</th><th>Proyectado</th><th>Requerido/día</th><th>Comisión proy.</th><th>Estado</th><th>Compromiso</th></tr>
+  ${ls.map(l=>`<tr><td><a href="#" data-sel="${esc(l.key)}">${esc(l.n)}</a></td><td>${esc(l.p)}</td><td>${short(l.meta)}</td><td>${short(l.venta)}</td><td>${pct(l.av)}</td><td>${pct(l.pp)}</td><td>${l.meta?short(l.dia):'—'}</td><td>${money(l.com)}</td><td>${badge(l.est)}</td><td><input class="com" data-c="${esc(l.key)}" value="${esc(com[l.key]||'')}" placeholder="Acción / fecha"></td></tr>`).join('')}</table></div></div>`;
+}
+function group(rows,f){const g=new Map();rows.forEach(r=>{const k=f(r),o=g.get(k)||{k,n:0,q:0,docs:new Set()};o.n+=r.n;o.q+=r.q;o.docs.add(r.doc);g.set(k,o)});return [...g.values()].sort((a,b)=>b.n-a.n)}
+const gtable=(g,title,max=100)=>`<div class="sc"><table><tr><th>${title}</th><th>Venta neta</th><th>Documentos</th><th>Cantidad</th></tr>${g.slice(0,max).map(o=>`<tr><td>${esc(o.k)}</td><td>${money(o.n)}</td><td>${o.docs.size}</td><td>${o.q.toLocaleString('es-CO',{maximumFractionDigits:1})}</td></tr>`).join('')}</table></div>${g.length>max?`<small>Se muestran ${max} de ${g.length}. En Consultas puede exportar el detalle.</small>`:''}`;
+function detalle(m){
+  const l=m.lineas.find(x=>x.key===UI.sel);if(!l){UI.sel=null;return ''}
+  const rs=M.rows.filter(r=>r.k===l.key);
+  return `<div class="card sel"><h3>${esc(l.n)} · ${esc(l.p)} <button data-close>Cerrar</button></h3>
+  <p>Le faltan <b>${money(l.falta)}</b>; necesita <b>${money(l.dia)}</b> por día hábil (lleva ${money(M.trans?l.venta/M.trans:0)}).</p>
+  <div class="two"><div>${gtable(group(rs,r=>r.t),'Top clientes',8)}</div><div>${gtable(group(rs,r=>r.d),'Top productos',8)}</div></div></div>`;
+}
+const qKeys={cliente:['Cliente',r=>r.t],producto:['Producto',r=>r.d],vendedor:['Vendedor',r=>r.v],punto:['Punto',r=>r.a],dia:['Día',r=>dlabel(r.f)],documento:['Documento',r=>r.doc]};
+function qRows(){
+  const q=UI.q,words=q.texto.toLowerCase().split(/\s+/).filter(Boolean);
+  const dd=r=>new Date(Math.round((r.f-25569)*864e5)).toISOString().slice(0,10);
+  return M.rows.filter(r=>(!UI.ar||r.a===UI.ar)&&(!UI.as||r.k===UI.as)&&(!q.punto||r.a===q.punto)&&(!q.vend||r.v===q.vend)&&(!q.desde||dd(r)>=q.desde)&&(!q.hasta||dd(r)<=q.hasta)&&words.every(w=>(r.t+' '+r.d+' '+r.doc+' '+r.v).toLowerCase().includes(w)));
+}
+function qResult(){
+  const rs=qRows(),[t,f]=qKeys[UI.q.grupo];
+  return `<div class="kpis">${kpi('Venta neta',money(sum(rs,r=>r.n)),'')}${kpi('Documentos',new Set(rs.map(r=>r.doc)).size,'')}${kpi('Clientes',new Set(rs.map(r=>r.t)).size,'')}</div><div class="card">${gtable(group(rs,f),t)}</div>`;
+}
+function vConsultas(){
+  const q=UI.q;
+  return `<div class="filters"><input id="q_texto" type="search" placeholder="Buscar cliente, NIT, producto, factura…" value="${esc(q.texto)}">
+  <select id="q_vend"><option value="">Todos los vendedores</option>${opts([...new Set(M.rows.map(r=>r.v))].sort(),q.vend)}</select>
+  <input id="q_desde" type="date" value="${q.desde}" aria-label="Desde"><input id="q_hasta" type="date" value="${q.hasta}" aria-label="Hasta">
+  <select id="q_grupo">${Object.entries(qKeys).map(([k,v])=>`<option value="${k}" ${k===q.grupo?'selected':''}>Agrupar por ${v[0].toLowerCase()}</option>`).join('')}</select>
+  <button id="csvq">Exportar CSV</button></div><div id="qres">${qResult()}</div>`;
+}
+function simSummary(){
+  const a=model(false).t,b=model(true).t,s=model(true);
+  return `<div class="kpis">${kpi('Meta equipo',short(b.meta),'Oficial '+short(a.meta))}${kpi('Proyectado',pct(b.pp),'Oficial '+pct(a.pp),b.est[1])}${kpi('Requerido por día',short(b.dia),'Oficial '+short(a.dia))}${kpi('Comisión proyectada',money(s.t.com),'Oficial '+money(a.com))}</div>`;
+}
+function vMetas(){
+  const m=model(true);
+  return `<div class="card"><p><b>Simulador.</b> Cambie una meta para ver su efecto. No modifica el Excel: la meta oficial se cambia en la hoja <b>metas</b>, y al guardar, la plataforma la toma sola.</p>
+  <button id="reset">Volver a metas oficiales</button> <button id="csvm">Exportar escenario</button></div>
+  <div id="sim">${simSummary()}</div>
+  <div class="card"><div class="sc"><table><tr><th>Punto</th><th>Asesor</th><th>Meta oficial</th><th>Meta simulada</th><th>Venta</th></tr>
+  ${m.lineas.map(l=>{const of=M.lineas.find(x=>x.key===l.key).meta;return `<tr><td>${esc(l.p)}</td><td>${esc(l.n)}</td><td>${money(of)}</td><td><input type="number" step="1000000" min="0" data-sim="${esc(l.key)}" value="${l.meta}"></td><td>${money(l.venta)}</td></tr>`}).join('')}</table></div></div>`;
+}
+function csv(name,data){
+  const safe=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+data.map(r=>r.map(safe).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function setDay(){
+  const f=UI.day&&UI.day<M.max&&UI.day>=M.days[0].f?UI.day:M.max;
+  M.corte=f;M.rows=M.all.filter(r=>r.f<=f);M.trans=sum(M.days.filter(d=>d.f<=f),d=>d.w);M.rest=M.total-M.trans;
+}
+function filtros(){
+  const ds=M.days.filter(d=>d.f>=M.days[0].f&&d.f<=M.max);
+  $('#gf').innerHTML=`<label>Área<select id="gar"><option value="">Todo el equipo</option>${opts(M.puntos.map(p=>p.p),UI.ar)}</select></label>
+  <label>Asesor<select id="gas"><option value="">Todos</option>${M.lineas.filter(l=>!UI.ar||l.p===UI.ar).map(l=>`<option value="${esc(l.key)}" ${l.key===UI.as?'selected':''}>${esc(l.n)} · ${esc(l.p)}</option>`).join('')}</select></label>
+  <label class="grow">Línea de tiempo: <b id="dlb">${dlabel(M.corte)}</b><input type="range" id="gday" min="0" max="${ds.length-1}" value="${ds.findIndex(d=>d.f===M.corte)}"></label>
+  <button id="play">${playing?'❚❚ Pausar':'▶ Reproducir mes'}</button><button id="clear">Limpiar filtros</button>`;
+}
+function render(keep){
+  if(!M)return;
+  $('#empty').hidden=true;$('#app').hidden=false;
+  // cuadre contra el Excel: siempre con la última fecha y sin filtros
+  const d0=UI.day,sn=UI.sinSub;UI.day=null;UI.sinSub=false;setDay();const all=model().t;UI.day=d0;UI.sinSub=sn;setDay();
+  const ok=Math.abs(all.venta-M.xl.venta)<2&&Math.abs(all.meta-M.xl.meta)<2&&Math.abs(all.proy-M.xl.proy)<2&&Math.abs(all.com-M.xl.com)<2;
+  $('#check').className='b '+(ok?'g':'r');$('#check').textContent=ok?'✓ Cuadra con la hoja Panel':'⚠ No cuadra con Panel: recalcule y guarde el Excel';
+  $('#corte').textContent=`${M.mesMeta?'Metas: '+M.mesMeta+(M.mesAviso.startsWith('⚠')?' '+M.mesAviso:'')+' · ':''}Corte ${dlabel(M.corte)} · día hábil ${M.trans} de ${M.total}`;
+  if(!keep)filtros();
+  const urg=alertas().filter(a=>a.sev===1).length;$('#nal').textContent=urg;$('#nal').hidden=!urg;
+  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===UI.tab));
+  $('#view').innerHTML={informe:vInforme,clientes:vClientes,alertas:vAlertas,diario:vDiario,tablero:vTablero,comparar:vComparar,comision:vComision,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[UI.tab]();
+}
+let playing=null;
+function stop(){clearInterval(playing);playing=null}
+function play(){
+  if(playing){stop();render();return}
+  const ds=M.days.filter(d=>d.f<=M.max);let i=0;
+  const step=()=>{UI.day=ds[i].f;if(i===ds.length-1){stop();UI.day=null}render();i++};
+  playing=setInterval(step,800);step();
+}
+
+
+/* ========== análisis diario, alertas y oportunidades ========== */
+const fam=d=>(String(d).split(' ')[1]||'').toLowerCase();
+const code=d=>String(d).split(' ')[0];
+const isSvc=d=>/^S289\b|domicilio|flete|transporte/i.test(d);
+const workdays=()=>M.days.filter(d=>d.w>0&&d.f<=M.corte);
+const wd=f=>['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'][(new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7];
+function dayStats(rows,f){
+  const r=rows.filter(x=>x.f===f),docs=group(r,x=>x.doc),pos=docs.filter(d=>d.n>0),n=sum(r,x=>x.n);
+  return {f,n,docs:pos.length,cli:new Set(r.map(x=>x.t)).size,ticket:pos.length?sum(pos,d=>d.n)/pos.length:0,dev:-sum(r.filter(x=>x.n<0),x=>x.n),lpd:pos.length?r.filter(x=>x.n>0).length/pos.length:0};
+}
+const ticketOf=rows=>{const d=group(rows,x=>x.doc).filter(d=>d.n>0);return {docs:d.length,ticket:d.length?sum(d,x=>x.n)/d.length:0}};
+function hoy(){const n=new Date();return Math.floor(Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())/864e5)+25569}
+
+function alertas(){
+  const s=scope(),out=[],add=(sev,cat,titulo,detalle,key)=>out.push({sev,cat,titulo,detalle,key});
+  const lines=s.m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as));
+  const ds=workdays(),last3=ds.slice(-3),prev=ds.slice(0,-3);
+  if(!UI.day){const atraso=M.days.filter(d=>d.w>0&&d.f>M.corte&&d.f<hoy()).length;
+    if(atraso)add(1,'Datos','Información desactualizada',`El corte es ${dlabel(M.corte)} y hay ${atraso} día(s) hábil(es) sin cargar.`)}
+  lines.forEach(l=>{
+    const q=l.n+' · '+l.p,rs=M.rows.filter(r=>r.k===l.key);
+    if(/vacante/i.test(l.n)){add(1,'Meta',q,`${money(l.meta)} de meta sin responsable. Reasígnela o repártala.`,l.key);return}
+    if(!l.meta){if(l.venta>0)add(2,'Meta',q,`Vende ${money(l.venta)} y no tiene meta.`,l.key);return}
+    const sin=[...ds].reverse().findIndex(d=>rs.some(r=>r.f===d.f&&r.n>0)),dias=sin<0?ds.length:sin;
+    if(dias>=2)add(1,'Actividad',q,`Lleva ${dias} días hábiles sin ventas.`,l.key);
+    if(l.est[1]==='r')add(1,'Ritmo',q,`Proyecta ${pct(l.pp)}. Debe pasar de ${money(M.trans?l.venta/M.trans:0)} a ${money(l.dia)} por día.`,l.key);
+    else if(l.est[1]==='y')add(2,'Ritmo',q,`Proyecta ${pct(l.pp)}. Le faltan ${money(Math.max(l.meta-l.proy,0))} sobre su ritmo para llegar a 100%.`,l.key);
+    else add(3,'Logro',q,`Va en meta: proyecta ${pct(l.pp)}.`,l.key);
+    if(prev.length>=3){const prom=a=>sum(rs.filter(r=>a.some(d=>d.f===r.f)),r=>r.n)/sum(a,d=>d.w),a=prom(last3),b=prom(prev);
+      if(b>0&&a<b*.7)add(2,'Tendencia',q,`Bajó de ${money(b)} a ${money(a)} por día hábil en sus últimos 3 días.`,l.key);
+      if(b>0&&a>b*1.3)add(3,'Tendencia',q,`Subió de ${money(b)} a ${money(a)} por día hábil en sus últimos 3 días.`,l.key)}
+    const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.pp&&p);
+    if(nx){const extra=nx[0]*l.meta-l.proy;if(extra>0&&extra<=l.meta*.1)add(2,'Comisión',q,`A ${money(extra)} sobre su ritmo de cerrar en ${pct(nx[0])} y comisionar ${money(nx[0]*l.meta*nx[1])} (hoy proyecta ${money(l.com)}).`,l.key)}
+    const br=sum(rs.filter(r=>r.n>0),r=>r.n),dv=-sum(rs.filter(r=>r.n<0),r=>r.n);
+    if(br&&dv/br>.05)add(2,'Devoluciones',q,`Devoluciones y notas por ${money(dv)} (${pct(dv/br)} de su venta).`,l.key);
+  });
+  const tot=sum(s.rows,r=>r.n),top=group(s.rows,r=>r.t)[0];
+  if(top&&tot>0&&top.n/tot>.2)add(2,'Concentración',s.name,`Un solo cliente (${top.k}) pesa ${pct(top.n/tot)} de la venta.`);
+  const cero=ds.filter(d=>!s.rows.some(r=>r.f===d.f));
+  if(cero.length)add(1,'Datos',s.name,`Días hábiles sin ninguna venta: ${cero.map(d=>dlabel(d.f)).join(', ')}. Verifique la carga.`);
+  if(HS){const a=enAlcance(),r=riesgo(a),p=a.filter(c=>c.est==='Perdido');
+    if(r.length)add(1,'Clientes',s.name,`${r.length} clientes en riesgo o comprando menos, que compraban ${money(sum(r,c=>c.prom))} al mes. Revise la pestaña Clientes.`);
+    if(p.length)add(2,'Clientes',s.name,`${p.length} clientes perdidos (más de 90 días sin comprar).`)}
+  if(M.mesAviso.startsWith('⚠'))add(1,'Datos','Metas del mes',`${M.mesMeta}: ${M.mesAviso.slice(2)}. Revise la celda B1 de la hoja comisiones.`);
+  return out.sort((a,b)=>a.sev-b.sev);
+}
+const SEV={1:['Urgente','r','✕'],2:['Atención','y','▲'],3:['Positivo','g','✓']};
+
+function palancas(s){
+  const t=ticketOf(s.rows),docDia=M.trans?t.docs/M.trans:0;
+  if(!s.meta||!t.ticket||!M.rest)return '';
+  if(s.falta<=0)return '<div class="card"><h3>Palancas para cumplir</h3><p>La meta ya está cumplida.</p></div>';
+  const nd=s.dia/t.ticket,up=docDia?s.dia/(docDia*t.ticket)-1:0,mix=Math.sqrt(1+Math.max(up,0))-1;
+  const box=(t_,v,d)=>`<div class="lever"><small>${t_}</small><b>${v}</b><span>${d}</span></div>`;
+  return `<div class="card"><h3>Tres caminos para cumplir <small>(${money(s.dia)} por día hábil)</small></h3><div class="levers">
+  ${box('A. Más ventas',up>0?nd.toFixed(1)+' docs/día':'Mantener',`Hoy: ${docDia.toFixed(1)} documentos por día, al mismo ticket de ${money(t.ticket)}`)}
+  ${box('B. Ticket más alto',up>0?money(s.dia/docDia):'Mantener',`Hoy: ${money(t.ticket)} por documento, con los mismos ${docDia.toFixed(1)} al día`)}
+  ${box('C. Combinado',up>0?'+'+pct(mix)+' y +'+pct(mix):'Mantener','Subir en esa proporción el número de documentos y el ticket')}</div></div>`;
+}
+function cascada(lines){
+  const g=lines.filter(l=>l.meta).map(l=>({l,gap:Math.max(l.meta-l.proy,0)})).filter(x=>x.gap>0).sort((a,b)=>b.gap-a.gap),tot=sum(g,x=>x.gap);
+  if(!tot)return '<p>Nadie proyecta quedar por debajo de su meta.</p>';
+  let ac=0;return g.map(x=>{const left=ac/tot*100,w=x.gap/tot*100;ac+=x.gap;return `<div class="row" data-line="${esc(x.l.key)}" data-tip="${esc(x.l.n)}|Faltaría al cierre: ${money(x.gap)}|${pct(x.gap/tot)} de la brecha|Acumulado: ${pct(ac/tot)}"><span>${esc(x.l.n)}</span><div class="wf"><i style="left:${left}%;width:${w}%"></i></div><em>${short(x.gap)} · ${pct(x.gap/tot)}</em></div>`}).join('');
+}
+function seguimientoClientes(s){
+  const ds=workdays();if(ds.length<5)return [];
+  const lim=ds.at(-4).f;
+  return group(s.rows,r=>r.t).filter(c=>c.n>0&&!/consumidor final|^222222/i.test(c.k)).map(c=>{const rs=s.rows.filter(r=>r.t===c.k);const u=rs.reduce((m,r)=>Math.max(m,r.f),0);return {...c,u,v:rs.find(r=>r.f===u).v}}).filter(c=>c.u<lim).slice(0,15);
+}
+function cruzada(l){
+  const mine=new Set(M.rows.filter(r=>r.k===l.key).map(r=>code(r.d)));
+  const peers=M.rows.filter(r=>r.a===l.p&&r.k!==l.key&&r.n>0&&!isSvc(r.d));
+  return group(peers,r=>r.d).filter(g=>!mine.has(code(g.k))).slice(0,5);
+}
+function planTexto(l){
+  const c=HS?riesgo(clientes()).filter(c=>c.linea===l.key).slice(0,3).map(c=>({k:c.t})):seguimientoClientes({rows:M.rows.filter(r=>r.k===l.key)}).slice(0,3),x=cruzada(l).slice(0,3),t=ticketOf(M.rows.filter(r=>r.k===l.key));
+  return [`Plan del día · ${l.n} (${l.p})`,`Voy: ${money(l.venta)} de ${money(l.meta)} (${pct(l.av)}).`,`Meta de hoy: ${money(l.dia)}${t.ticket?` (≈ ${Math.ceil(l.dia/t.ticket)} ventas de ${money(t.ticket)})`:''}.`,
+    c.length?'Contactar: '+c.map(o=>o.k.replace(/^\S+\s/,'')).join(', ')+'.':'',x.length?'Ofrecer: '+x.map(o=>o.k.replace(/^\S+\s/,'')).join(', ')+'.':''].filter(Boolean).join('\n');
+}
+function vAlertas(){
+  const s=scope(),al=alertas(),f=UI.sev||0,cats=[...new Set(al.map(a=>a.cat))];
+  const list=al.filter(a=>(!f||a.sev===f)&&(!UI.cat||a.cat===UI.cat));
+  const lines=s.m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as));
+  const plan=s.linea&&s.meta&&!/vacante/i.test(s.linea.n)?s.linea:null,cl=seguimientoClientes(s);
+  return `<div class="sevs">${[1,2,3].map(k=>`<button class="sv ${SEV[k][1]} ${f===k?'on':''}" data-sev="${k}"><b>${al.filter(a=>a.sev===k).length}</b>${SEV[k][2]} ${SEV[k][0]}</button>`).join('')}</div>
+  <div class="grid2"><div class="card"><h3>Alertas · ${esc(s.name)} <select id="cat"><option value="">Todos los tipos</option>${opts(cats,UI.cat)}</select></h3><div class="scroll">${list.map(a=>`<div class="al ${SEV[a.sev][1]}" ${a.key?`data-line="${esc(a.key)}"`:''}><span>${SEV[a.sev][2]} ${a.cat}</span><b>${esc(a.titulo)}</b><p>${esc(a.detalle)}</p></div>`).join('')||'<p>Sin alertas con este filtro.</p>'}</div></div>
+  <div class="card"><h3>Dónde está la brecha <small>(suma de quienes no llegan a su meta)</small></h3>${cascada(lines)}</div></div>
+  ${palancas(s)}
+  ${plan?`<div class="card plan"><h3>Plan del día <button data-copy="${esc(plan.key)}">Copiar para enviar</button></h3><pre>${esc(planTexto(plan))}</pre></div>
+  <div class="card"><h3>Venta cruzada <small>(productos que venden sus compañeros de ${esc(plan.p)} y esta línea no ha vendido este mes)</small></h3>${cruzada(plan).length?gtable(cruzada(plan),'Producto',5):'<p>Sin sugerencias: no hay otros productos en el área.</p>'}</div>`:'<div class="card">Elija un asesor para ver su plan del día y sus oportunidades de venta cruzada.</div>'}
+  <div class="card"><h3>Clientes por recontactar <small>(compraron este mes y llevan más de 3 días hábiles sin volver)</small></h3>${cl.length?`<div class="sc"><table><tr><th>Cliente</th><th>Compró en el mes</th><th>Última compra</th><th>Lo atendió</th></tr>${cl.map(c=>`<tr><td>${esc(c.k)}</td><td>${money(c.n)}</td><td>${dlabel(c.u)}</td><td>${esc(c.v)}</td></tr>`).join('')}</table></div>`:'<p>No hay clientes en esta condición.</p>'}</div>`;
+}
+
+/* ---------- comportamiento diario ---------- */
+function mini(data,key,title,fmt){
+  const W=420,H=130,B=18,top=Math.max(...data.map(d=>d[key]),1)*1.15,bw=W/Math.max(data.length,1),prom=sum(data,d=>d[key])/(data.length||1),last=data.at(-1);
+  return `<div class="card"><h3>${title} <small>último: ${last?fmt(last[key]):'—'} · promedio: ${fmt(prom)}</small></h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title} por día">
+  ${data.map((d,i)=>{const h=Math.max(d[key],0)/top*(H-B),x=i*bw,y=H-B-h,r=Math.min(4,h);return `${h>0?`<path d="M${x+3} ${H-B}V${y+r}q0-${r} ${r}-${r}H${x+bw-3-r}q${r} 0 ${r} ${r}V${H-B}Z" fill="${d.f===UI.dsel?'#104281':'#2a78d6'}"/>`:''}<text x="${x+bw/2}" y="${H-4}" text-anchor="middle">${dlabel(d.f).slice(0,2)}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-dsel="${d.f}" data-tip="${wd(d.f)} ${dlabel(d.f)}|${title}: ${fmt(d[key])}"/>`}).join('')}
+  <line x1="0" x2="${W}" y1="${H-B-prom/top*(H-B)}" y2="${H-B-prom/top*(H-B)}" class="le"/></svg></div>`;
+}
+function vDiario(){
+  const s=scope(),data=workdays().map(d=>({...dayStats(s.rows,d.f),md:s.meta*d.w/M.total,w:d.w}));
+  if(!data.length)return '<div class="card">Sin días hábiles en el período.</div>';
+  const i=Math.max(data.findIndex(d=>d.f===UI.dsel),0),sel=data.some(d=>d.f===UI.dsel)?data[i]:data.at(-1),ant=data[data.indexOf(sel)-1];
+  const delta=(k)=>{if(!ant||!ant[k])return 'Sin día anterior';const v=sel[k]/ant[k]-1;return (v>=0?'▲ ':'▼ ')+pct(Math.abs(v))+' vs '+dlabel(ant.f)};
+  const rs=s.rows.filter(r=>r.f===sel.f),best=[...data].sort((a,b)=>b.n-a.n)[0],worst=[...data].sort((a,b)=>a.n-b.n)[0];
+  const dows=['Lun','Mar','Mié','Jue','Vie','Sáb'].map(n=>{const a=data.filter(d=>wd(d.f)===n);return {n,v:a.length?sum(a,d=>d.n)/a.length:0,c:a.length}}).filter(x=>x.c),mx=Math.max(...dows.map(d=>d.v),1);
+  const cum=data.filter(d=>d.md&&d.n>=d.md).length;
+  return `<div class="kpis">${kpi('Días que cumplieron',s.meta?cum+' de '+data.length:'—','Meta diaria '+short(s.meta/M.total))}${kpi('Mejor día',short(best.n),wd(best.f)+' '+dlabel(best.f),'g')}${kpi('Día más flojo',short(worst.n),wd(worst.f)+' '+dlabel(worst.f),'r')}${kpi('Devoluciones y notas',short(sum(data,d=>d.dev)),pct(sum(data,d=>d.dev)/(sum(data,d=>d.n+d.dev)||1))+' de la venta')}</div>
+  <div class="card"><h3>Semáforo por día <small>(clic para abrir el día)</small></h3><div class="cal">${data.map(d=>{const q=d.md?d.n/d.md:NaN,c=!d.md?'n':q>=1?'g':q>=M.amarillo?'y':'r';return `<button class="${c} ${d.f===sel.f?'on':''}" data-dsel="${d.f}"><small>${wd(d.f)} ${dlabel(d.f)}</small><b>${short(d.n)}</b><em>${d.md?pct(q):'—'}</em></button>`}).join('')}</div></div>
+  <div class="grid2">${mini(data,'n','Venta',short)}${mini(data,'docs','Documentos',v=>v.toLocaleString('es-CO',{maximumFractionDigits:0}))}${mini(data,'ticket','Ticket promedio',short)}${mini(data,'cli','Clientes',v=>v.toLocaleString('es-CO',{maximumFractionDigits:0}))}</div>
+  <div class="card"><h3>Detalle de ${wd(sel.f)} ${dlabel(sel.f)}</h3><div class="kpis">${kpi('Venta',money(sel.n),delta('n'))}${kpi('Documentos',sel.docs,delta('docs'))}${kpi('Ticket promedio',money(sel.ticket),delta('ticket'))}${kpi('Líneas por documento',sel.lpd.toFixed(1),delta('lpd'))}</div>
+  <div class="two"><div>${gtable(group(rs,r=>r.v),'Vendedor',10)}</div><div>${gtable(group(rs,r=>r.t),'Cliente',10)}</div></div></div>
+  <div class="card"><h3>Patrón por día de la semana <small>(venta promedio; con pocas semanas es solo orientativo)</small></h3>${dows.map(d=>`<div class="row"><span>${d.n} (${d.c})</span>${bar(d.v/mx,[0,'n'])}<em>${short(d.v)}</em></div>`).join('')}</div>`;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-sev],[data-dsel],[data-copy]');if(!t)return;
+  if(t.dataset.sev){UI.sev=UI.sev===+t.dataset.sev?0:+t.dataset.sev;render(true)}
+  else if(t.dataset.dsel){UI.dsel=+t.dataset.dsel;render(true)}
+  else{const l=model().lineas.find(x=>x.key===t.dataset.copy),txt=planTexto(l),ok=()=>{t.textContent='Copiado ✓'},fb=()=>{const a=document.createElement('textarea');a.value=txt;document.body.append(a);a.select();document.execCommand('copy');a.remove();ok()};
+    navigator.clipboard?navigator.clipboard.writeText(txt).then(ok,fb):fb()}
+});
+document.addEventListener('change',e=>{if(e.target.id==='cat'){UI.cat=e.target.value;render(true)}});
+
+/* ---------- eventos ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-tab],[data-punto],[data-line],[data-day],[data-per],[data-sel],[data-close],#csvq,#csvm,#reset,#play,#clear');if(!t)return;
+  if(t.id==='play'){play();return}
+  if(t.id==='clear'){stop();UI.ar=UI.as=UI.estado='';UI.day=null;UI.sel=null;render();return}
+  if(t.dataset.line){const l=M.lineas.find(x=>x.key===t.dataset.line);UI.ar=l.p;UI.as=l.key;UI.tab='tablero';render();scrollTo(0,0);return}
+  if(t.dataset.day){stop();UI.day=+t.dataset.day;render();return}
+  if(t.dataset.per){UI.per=t.dataset.per;render();return}
+  if(t.dataset.tab){UI.tab=t.dataset.tab;render()}
+  else if(t.dataset.punto){UI.ar=t.dataset.punto;UI.as='';UI.sel=null;UI.tab='tablero';render();scrollTo(0,0)}
+  else if(t.dataset.sel){e.preventDefault();UI.sel=t.dataset.sel;render();scrollTo(0,0)}
+  else if(t.hasAttribute('data-close')){UI.sel=null;render()}
+  else if(t.id==='reset'){UI.sim={};store.set('sim',{});render()}
+  else if(t.id==='csvq')csv('consulta_ventas.csv',[['Fecha','Vendedor','Punto','Documento','Cliente','Producto','Cantidad','Venta neta'],...qRows().map(r=>[dlabel(r.f),r.v,r.a,r.doc,r.t,r.d,r.q,Math.round(r.n)])]);
+  else if(t.id==='csvm'){const com=store.get('compromisos',{});csv('escenario_metas.csv',[['Punto','Asesor','Meta simulada','Venta','% proyectado','Requerido por día','Comisión','Compromiso'],...model(true).lineas.map(l=>[l.p,l.n,l.meta,Math.round(l.venta),pct(l.pp),Math.round(l.dia),Math.round(l.com),com[l.key]||''])])}
+});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.id==='gday'){stop();const d=M.days.filter(d=>d.f<=M.max)[+t.value];UI.day=d.f===M.max?null:d.f;render(true);$('#dlb').textContent=dlabel(d.f);return}
+  if(t.id==='extra'){UI.extra=+t.value;$('#sim2').innerHTML=extraHTML();return}
+  if(t.id.startsWith('q_')){UI.q[t.id.slice(2)]=t.value;$('#qres').innerHTML=qResult()}
+  else if(t.dataset.sim){const v=t.value===''?undefined:Math.max(+t.value,0);if(v===undefined)delete UI.sim[t.dataset.sim];else UI.sim[t.dataset.sim]=v;store.set('sim',UI.sim);$('#sim').innerHTML=simSummary()}
+  else if(t.dataset.c){const c=store.get('compromisos',{});c[t.dataset.c]=t.value;store.set('compromisos',c)}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='sinSub'){UI.sinSub=t.checked;render()}
+  else if(t.id==='gar'){UI.ar=t.value;UI.as='';UI.sel=null;render()}
+  else if(t.id==='gas'){UI.as=t.value;if(t.value)UI.ar=M.lineas.find(l=>l.key===t.value).p;UI.sel=null;render()}
+  else if(t.id==='fe'){UI.estado=t.value;render()}
+});
+
+/* ---------- vínculo con el archivo ---------- */
+const status=(s,bad)=>{$('#status').textContent=s;$('#status').className=bad?'bad':''};
+async function load(file){
+  try{const m=parse(new Uint8Array(await file.arrayBuffer()));M=m;render();status(`${file.name} · leído ${new Date().toLocaleTimeString('es-CO')}`);return true}
+  catch(err){console.error(err);status('No se pudo leer: '+err.message,true);return false}
+}
+/* ---------- tooltip ---------- */
+document.addEventListener('pointermove',e=>{
+  const t=e.target.closest?.('[data-tip]'),tip=$('#tip');
+  if(!t){tip.hidden=true;return}
+  tip.hidden=false;tip.innerHTML=t.dataset.tip.split('|').map((x,i)=>i?`<div>${esc(x)}</div>`:`<b>${esc(x)}</b>`).join('');
+  tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.min(e.clientY+14,innerHeight-tip.offsetHeight-8)+'px';
+});
+
+/* ========== histórico y clientes ========== */
+let HS=null, CL=null, clKey='';
+const med=a=>{const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+const MES=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+const moDe=s=>ym(s)%12;
+const cid=t=>{const a=String(t).trim().split(/\s+/)[0];return /^\d{5,}/.test(a)?a:String(t).trim().toUpperCase()};
+const anon=t=>/consumidor final|^222222/i.test(t);
+function parseHist(buf){
+  const wb=XLSX.read(buf,{type:'array',dense:true,cellFormula:false,cellHTML:false,cellText:false});
+  const rows=[],V=[],T=[],P=[],iv=new Map(),it=new Map(),ip=new Map();
+  const id=(arr,map,v)=>{let i=map.get(v);if(i===undefined){i=arr.push(v)-1;map.set(v,i)}return i};
+  for(const name of wb.SheetNames){
+    const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});if(!a.length)continue;
+    const H=a[0].map(h=>String(h||'').trim().toLowerCase()),col=n=>H.findIndex(h=>h.startsWith(n));
+    const c=[col('vendedor'),col('fecha'),col('tercero'),col('descrip'),col('cantidad'),col('venta neta')];
+    if(c.some(i=>i<0))continue;
+    for(let k=1;k<a.length;k++){const r=a[k],v=r[c[0]],f=r[c[1]];if(!v||typeof f!=='number')continue;
+      rows.push([id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]])])}
+  }
+  if(!rows.length)throw new Error('No encontré ventas. Se necesitan las columnas Vendedor, Fecha, Tercero, Descripción, Cantidad y Venta Neta.');
+  return {rows,V,T,P};
+}
+async function loadHist(file){
+  status('Leyendo el histórico, puede tardar unos segundos…');await new Promise(r=>setTimeout(r,60));
+  try{HS=parseHist(new Uint8Array(await file.arrayBuffer()));HS.name=file.name;clKey='';
+    status(`Histórico cargado: ${HS.rows.length.toLocaleString('es-CO')} líneas`);render();return true}
+  catch(e){console.error(e);status('No se pudo leer el histórico: '+e.message,true);return false}
+}
+/* histórico (meses anteriores) + mes en curso */
+function todas(){
+  const mes=ym(M.corte),a=HS.rows.filter(r=>ym(r[1])<mes).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5]}));
+  return a.concat(M.rows);
+}
+function duenos(){
+  const m=new Map();M.all.forEach(r=>{const o=m.get(r.v)||{};o[r.k]=(o[r.k]||0)+1;m.set(r.v,o)});
+  const out=new Map();m.forEach((o,v)=>{const k=Object.entries(o).sort((a,b)=>b[1]-a[1])[0][0];out.set(v,{k,a:k.split('|')[0]})});return out;
+}
+function clientes(){
+  if(!HS||!M)return [];
+  const key=M.corte+'|'+M.all.length+'|'+HS.rows.length;if(key===clKey)return CL;
+  const g=new Map(),own=duenos(),mesAct=ym(M.corte);
+  for(const r of todas()){if(anon(r.t))continue;const k=cid(r.t);let c=g.get(k);if(!c){c={k,t:r.t,rows:[],total:0};g.set(k,c)}c.rows.push(r);c.total+=r.n}
+  CL=[...g.values()].map(c=>{
+    const dias=[...new Set(c.rows.filter(r=>r.n>0).map(r=>r.f))].sort((a,b)=>a-b);if(!dias.length||c.total<=0)return null;
+    const ult=dias.at(-1),rec=M.corte-ult,ciclo=dias.length>=3?med(dias.slice(1).map((d,i)=>d-dias[i])):null;
+    const ini=ym(dias[0]),nm=Math.max(mesAct-ini,1),prom=c.total/(mesAct===ini?1:nm);
+    const last=c.rows.filter(r=>r.f===ult)[0],o=own.get(last.v);
+    const ventana=(a,b)=>sum(c.rows.filter(r=>ym(r.f)>=a&&ym(r.f)<b),r=>r.n),rec3=ventana(mesAct-3,mesAct)/3,antes=mesAct-3>ini?ventana(ini,mesAct-3)/(mesAct-3-ini):0;
+    let est;
+    if(ini===mesAct)est='Nuevo';
+    else if(ciclo===null)est=rec>60?'Ocasional':'Activo';
+    else if(rec>90&&rec>2*ciclo)est='Perdido';
+    else if(rec>21&&rec>2*Math.max(ciclo,7))est='En riesgo';
+    else if(antes>0&&rec3<antes*.6)est='Comprando menos';
+    else est='Activo';
+    return {...c,ult,rec,ciclo,prom,est,v:last.v,linea:o?.k||'',area:o?.a||'',sinVend:!o,compras:dias.length};
+  }).filter(Boolean).sort((a,b)=>b.prom-a.prom);
+  clKey=key;return CL;
+}
+const enAlcance=()=>clientes().filter(c=>(!UI.ar||c.area===UI.ar)&&(!UI.as||c.linea===UI.as));
+const CEST=[['En riesgo','y','▲'],['Perdido','r','✕'],['Comprando menos','y','▼'],['Activo','g','✓'],['Nuevo','g','★'],['Ocasional','n','•']];
+const cbadge=e=>{const x=CEST.find(s=>s[0]===e);return `<span class="b ${x[1]}">${x[2]} ${e}</span>`};
+const riesgo=a=>a.filter(c=>c.est==='En riesgo'||c.est==='Comprando menos');
+const gestion=()=>store.get('gestion',{});
+/* venta por mes del alcance y por día hábil */
+function porMes(){
+  const own=duenos(),fest=new Set(M.festivos),res=new Map();
+  for(const r of todas()){const o=own.get(r.v);if(UI.ar&&o?.a!==UI.ar)continue;if(UI.as&&o?.k!==UI.as)continue;
+    const k=ym(r.f),x=res.get(k)||{k,n:0,max:0};x.n+=r.n;x.max=Math.max(x.max,r.f);res.set(k,x)}
+  return [...res.values()].sort((a,b)=>a.k-b.k).map(x=>{let dh=0;for(let f=x.max;ym(f)===x.k;f--){const d=new Date(Math.round((f-25569)*864e5)).getUTCDay();if(!fest.has(f)&&d!==0)dh+=d===6?.5:1}
+    return {...x,dh,dia:x.n/(dh||1),mes:MES[x.k%12],act:x.k===ym(M.corte)}});
+}
+function barrasMes(data,key,title){
+  const W=560,H=200,B=20,top=Math.max(...data.map(d=>d[key]),1)*1.15,bw=W/data.length;
+  return `<div class="card"><h3>${title}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${data.map((d,i)=>{const h=Math.max(d[key],0)/top*(H-B-16),x=i*bw,y=H-B-h;return `<rect x="${x+4}" y="${y}" width="${bw-8}" height="${h}" rx="4" fill="${d.act?'#104281':'#86b6ef'}"/><text x="${x+bw/2}" y="${y-4}" text-anchor="middle">${Math.round(d[key]/1e6)}</text><text x="${x+bw/2}" y="${H-5}" text-anchor="middle">${d.mes}${d.act?'*':''}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-tip="${d.mes}${d.act?' (parcial)':''}|Venta: ${money(d.n)}|Días hábiles: ${d.dh}|Por día hábil: ${money(d.dia)}"/>`}).join('')}</svg><div class="leg">Cifras en millones. * Mes en curso, incompleto.</div></div>`;
+}
+function fichaCliente(c){
+  const meses=[...Array(ym(M.corte)%12+1).keys()].map(i=>({mes:MES[i],n:sum(c.rows.filter(r=>moDe(r.f)===i),r=>r.n),act:i===moDe(M.corte)}));meses.forEach(m=>{m.dh=0;m.dia=0});
+  const prods=group(c.rows.filter(r=>!isSvc(r.d)),r=>r.d);
+  const dejo=prods.filter(p=>{const rs=c.rows.filter(r=>r.d===p.k&&r.n>0);return new Set(rs.map(r=>ym(r.f))).size>=2&&M.corte-Math.max(...rs.map(r=>r.f))>60}).slice(0,5);
+  const mios=new Set(c.rows.map(r=>code(r.d))),base=new Set(prods.slice(0,3).map(p=>p.k));
+  const par=new Set(),todos=clientes();todos.forEach(o=>{if(o.k!==c.k&&o.rows.filter(r=>base.has(r.d)).length>1)par.add(o.k)});
+  const cnt=new Map();todos.filter(o=>par.has(o.k)).forEach(o=>new Set(o.rows.filter(r=>r.n>0&&!isSvc(r.d)&&!mios.has(code(r.d))).map(r=>r.d)).forEach(d=>cnt.set(d,(cnt.get(d)||0)+1)));
+  const sug=[...cnt].sort((a,b)=>b[1]-a[1]).slice(0,5);
+  const max=Math.max(...meses.map(m=>m.n),1);
+  const li=(a,f,v)=>a.length?'<ul>'+a.map(x=>`<li>${f(x)}</li>`).join('')+'</ul>':`<p>${v}</p>`;
+  return `<div class="card sel"><h3>${esc(c.t)} ${cbadge(c.est)} <button data-cli="">Cerrar</button></h3>
+  <p>Última compra <b>${dlabel(c.ult)}</b> (hace ${c.rec} días)${c.ciclo?`, normalmente compra cada ${Math.round(c.ciclo)} días`:''}. Lo atendió ${esc(c.v)}. En el año: <b>${money(c.total)}</b>.</p>
+  ${meses.map(m=>`<div class="row"><span>${m.mes}</span>${bar(m.n/max,[0,'n'])}<em>${short(m.n)}</em></div>`).join('')}
+  <div class="two"><div><h3>Lo que más compra</h3>${li(prods.slice(0,6),p=>esc(p.k)+' · '+short(p.n),'Sin productos.')}</div>
+  <div><h3>Dejó de llevar <small>(hace más de 60 días)</small></h3>${li(dejo,p=>esc(p.k),'Nada relevante.')}<h3>Para ofrecerle <small>(llevan clientes con compras parecidas)</small></h3>${li(sug,([p])=>esc(p),'Sin sugerencias.')}</div></div></div>`;
+}
+function tablaClientes(){
+  const q=(UI.cq||'').toLowerCase(),g=gestion();
+  let a=enAlcance().filter(c=>(!UI.ce||c.est===UI.ce)&&(!UI.csin||c.sinVend)&&(!q||(c.t+' '+c.v).toLowerCase().includes(q)));
+  return a;
+}
+function filasClientes(){
+  const a=tablaClientes(),g=gestion(),E=['Pendiente','Llamado','Visitado','Hizo pedido','No le interesa'];
+  return `<div class="sc"><table><tr><th>Cliente</th><th>Estado</th><th>Compra mensual prom.</th><th>Última compra</th><th>Días sin comprar</th><th>Compra cada</th><th>Lo atendió</th><th>Gestión</th><th>Motivo / nota</th></tr>${a.slice(0,100).map(c=>`<tr><td><a href="#" data-cli="${esc(c.k)}">${esc(c.t)}</a></td><td>${cbadge(c.est)}</td><td>${money(c.prom)}</td><td>${dlabel(c.ult)}</td><td>${c.rec}</td><td>${c.ciclo?Math.round(c.ciclo)+' días':'—'}</td><td>${esc(c.v)}${c.sinVend?' <span class="b n">sin ventas este mes</span>':''}</td><td><select data-ge="${esc(c.k)}">${opts(E,g[c.k]?.e||'Pendiente')}</select></td><td><input data-gn="${esc(c.k)}" value="${esc(g[c.k]?.n||'')}"></td></tr>`).join('')}</table></div><small>${Math.min(a.length,100)} de ${a.length} clientes, ordenados por compra mensual. Exporte para verlos todos.</small>`;
+}
+function vClientes(){
+  if(!HS)return `<div class="card" style="text-align:center"><h3>Cargue el histórico de ventas</h3><p>Ponga en la carpeta de Drive el archivo de enero a noviembre (nombre con “historico” o “por_asesor”).</p><button data-hist>Seleccionar histórico</button></div>`;
+  const a=enAlcance(),data=porMes(),ult=Math.max(...HS.rows.map(r=>r[1]));
+  const sel=UI.cli&&clientes().find(c=>c.k===UI.cli),sv=riesgo(a).concat(a.filter(c=>c.est==='Perdido')).filter(c=>c.sinVend);
+  return `<div class="card"><small>Histórico: ${esc(HS.name)} (hasta ${dlabel(ult)}) + mes en curso hasta ${dlabel(M.corte)}.</small> <button data-hist>Cambiar histórico</button></div>
+  <div class="sevs six">${CEST.map(([e,c])=>{const x=a.filter(y=>y.est===e);return `<button class="sv ${c} ${UI.ce===e?'on':''}" data-ce="${e}"><b>${x.length}</b>${e}<small>${short(sum(x,y=>y.prom))} / mes</small></button>`}).join('')}</div>
+  ${sv.length?`<div class="card warn"><b>${sv.length} clientes en riesgo o perdidos fueron atendidos por alguien que no registra ventas este mes</b> (${short(sum(sv,c=>c.prom))} de compra mensual). Conviene reasignarlos. <button data-csin>${UI.csin?'Ver todos':'Ver solo estos'}</button></div>`:''}
+  ${sel?fichaCliente(sel):''}
+  <div class="grid2">${barrasMes(data,'n','Venta por mes')}${barrasMes(data,'dia','Venta por día hábil (comparación justa)')}</div>
+  <div class="card"><h3>A quién contactar</h3><div class="filters"><input type="search" id="cq" placeholder="Buscar cliente, NIT o vendedor" value="${esc(UI.cq||'')}"><button data-csv>Exportar lista</button></div><div id="ctab">${filasClientes()}</div></div>`;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-hist],[data-ce],[data-cli],[data-csin],[data-csv]');if(!t)return;
+  if(t.hasAttribute('data-hist'))$('#hfile').click();
+  else if(t.hasAttribute('data-ce')){UI.ce=UI.ce===t.dataset.ce?'':t.dataset.ce;render(true)}
+  else if(t.hasAttribute('data-csin')){UI.csin=!UI.csin;render(true)}
+  else if(t.hasAttribute('data-cli')){e.preventDefault();UI.cli=t.dataset.cli;render(true);$('.sel')?.scrollIntoView({block:'center'})}
+  else{const g=gestion();csv('clientes_a_contactar.csv',[['Cliente','Estado','Compra mensual promedio','Total año','Última compra','Días sin comprar','Compra cada (días)','Lo atendió','Área actual','Gestión','Nota'],...tablaClientes().map(c=>[c.t,c.est,Math.round(c.prom),Math.round(c.total),dlabel(c.ult),c.rec,c.ciclo?Math.round(c.ciclo):'',c.v,c.area,g[c.k]?.e||'Pendiente',g[c.k]?.n||''])])}
+});
+const guardaG=(k,f,v)=>{const g=gestion();g[k]={...g[k],[f]:v};store.set('gestion',g)};
+document.addEventListener('input',e=>{if(e.target.id==='cq'){UI.cq=e.target.value;$('#ctab').innerHTML=filasClientes()}else if(e.target.dataset.gn)guardaG(e.target.dataset.gn,'n',e.target.value)});
+document.addEventListener('change',e=>{if(e.target.dataset.ge)guardaG(e.target.dataset.ge,'e',e.target.value)});
+$('#hfile').onchange=e=>{const f=e.target.files[0];if(f)loadHist(f);e.target.value=''};
+
+/* ========== informe gráfico ========== */
+const PAL=['#2a78d6','#008300','#e87ba4','#eda100','#1baf7a','#eb6834'];
+const colorArea=a=>PAL[M.puntos.findIndex(p=>p.p===a)]||'#8a8f98';
+const corto=(t,n=34)=>{t=String(t).replace(/^\S+\s/,'');return t.length>n?t.slice(0,n-1)+'…':t};
+function dona(items){
+  const tot=sum(items,i=>Math.max(i.v,0));if(!tot)return '<p>Sin ventas.</p>';
+  let a=-Math.PI/2;const R=90,r=56,C=100,P=(q,rad)=>(C+rad*Math.cos(q)).toFixed(2)+' '+(C+rad*Math.sin(q)).toFixed(2);
+  const arcs=items.filter(i=>i.v>0).map(i=>{const b=a+Math.min(i.v/tot,.9999)*Math.PI*2,big=b-a>Math.PI?1:0,d=`M${P(a,R)}A${R} ${R} 0 ${big} 1 ${P(b,R)}L${P(b,r)}A${r} ${r} 0 ${big} 0 ${P(a,r)}Z`;a=b;return `<path d="${d}" fill="${i.c}" stroke="#fff" stroke-width="2" data-tip="${esc(i.n)}|${money(i.v)}|${pct(i.v/tot)}"/>`}).join('');
+  return `<div class="dona"><svg viewBox="0 0 200 200" role="img" aria-label="Participación de la venta">${arcs}<text x="100" y="98" text-anchor="middle" style="font-size:18px;font-weight:700;fill:#17241f">${short(tot)}</text><text x="100" y="116" text-anchor="middle">venta</text></svg>
+  <ul>${items.filter(i=>i.v>0).map(i=>`<li><s style="background:${i.c}"></s>${esc(i.n)} <b>${pct(i.v/tot)}</b></li>`).join('')}</ul></div>`;
+}
+function agrupadas(ps){
+  const W=900,H=260,L=64,B=24,top=Math.max(...ps.flatMap(p=>[p.meta,p.venta,p.proy]),1)*1.12,gw=(W-L)/ps.length,bw=Math.min((gw-16)/3,34),Y=v=>H-B-Math.max(v,0)/top*(H-B-10);
+  const barra=(x,v,c,t)=>{const y=Y(v),h=H-B-y,r=Math.min(4,h);return h>0?`<path d="M${x} ${H-B}V${y+r}q0-${r} ${r}-${r}h${bw-2*r}q${r} 0 ${r} ${r}V${H-B}Z" fill="${c}" data-tip="${t}|${money(v)}"/>`:''};
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Meta, venta y proyección por área">${[0,.25,.5,.75,1].map(q=>`<line x1="${L}" x2="${W}" y1="${Y(top*q)}" y2="${Y(top*q)}" class="gr"/><text x="${L-6}" y="${Y(top*q)+4}" text-anchor="end">${short(top*q)}</text>`).join('')}
+  ${ps.map((p,i)=>{const x=L+i*gw+(gw-bw*3-4)/2;return barra(x,p.meta,'#c3cbc8',esc(p.p)+' · Meta')+barra(x+bw+2,p.venta,'#104281',esc(p.p)+' · Venta')+barra(x+2*bw+4,p.proy,'#5598e7',esc(p.p)+' · Proyección')+`<text x="${L+i*gw+gw/2}" y="${H-6}" text-anchor="middle">${esc(p.p)}</text>`}).join('')}</svg>
+  <div class="leg"><span style="background:#c3cbc8"></span>Meta <span style="background:#104281"></span>Venta <span style="background:#5598e7"></span>Proyección</div>`;
+}
+const barrasH=(g,color='#2a78d6')=>{const max=Math.max(...g.map(x=>x.n),1);return g.map(x=>`<div class="row hb" data-tip="${esc(x.k)}|${money(x.n)}|${x.docs.size} documentos"><span>${esc(corto(x.k))}</span><div class="bar"><i style="width:${Math.max(x.n/max*100,0)}%;background:${color}"></i></div><em>${short(x.n)}</em></div>`).join('')};
+function pareto(rows){
+  const g=group(rows,r=>r.t).filter(c=>c.n>0),tot=sum(g,c=>c.n);if(!tot)return '<p>Sin datos.</p>';
+  const W=560,H=240,L=40,B=30;let ac=0,n80=0;const pts=[[0,0]];g.forEach((c,i)=>{ac+=c.n;if(!n80&&ac>=tot*.8)n80=i+1;pts.push([(i+1)/g.length,ac/tot])});
+  const X=v=>L+v*(W-L-10),Y=v=>H-B-v*(H-B-10);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Concentración de clientes">${[0,.2,.4,.6,.8,1].map(q=>`<line x1="${L}" x2="${W-10}" y1="${Y(q)}" y2="${Y(q)}" class="gr"/><text x="${L-5}" y="${Y(q)+4}" text-anchor="end">${q*100}%</text><text x="${X(q)}" y="${H-14}" text-anchor="middle">${q*100}%</text>`).join('')}
+  <path d="${pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('')}" class="lr" fill="none"/><circle cx="${X(n80/g.length)}" cy="${Y(.8)}" r="5" class="pt"/><text x="${(L+W)/2}" y="${H-1}" text-anchor="middle">% de los clientes (de mayor a menor compra)</text></svg>
+  <p><b>${n80} de ${g.length} clientes</b> (${pct(n80/g.length)}) hacen el 80% de la venta.</p>`;
+}
+function mensualAreas(){
+  if(!HS)return '<p>Aparece cuando esté cargado el histórico.</p>';
+  const ar=UI.ar,as=UI.as;UI.as='';
+  const out=M.puntos.filter(p=>!ar||p.p===ar).map(p=>{UI.ar=p.p;const h=porMes();if(!h.length)return '';const d=[...Array(ym(M.corte)%12+1).keys()].map(i=>h.find(x=>x.k%12===i)||{mes:MES[i],n:0,dia:0,act:i===moDe(M.corte)});
+    const W=280,H=110,top=Math.max(...d.map(x=>x.dia),1)*1.2,bw=W/d.length;
+    return `<div class="mm"><b><s style="background:${colorArea(p.p)}"></s>${esc(p.p)}</b><svg viewBox="0 0 ${W} ${H}">${d.map((x,i)=>{const h=Math.max(x.dia,0)/top*(H-30);return `<rect x="${i*bw+2}" y="${H-16-h}" width="${bw-4}" height="${h}" rx="3" fill="${colorArea(p.p)}" opacity="${x.act?1:.55}" data-tip="${esc(p.p)} · ${x.mes}${x.act?' (parcial)':''}|Por día hábil: ${money(x.dia)}|Venta: ${money(x.n)}"/><text x="${i*bw+bw/2}" y="${H-3}" text-anchor="middle">${x.mes[0]}</text>`}).join('')}</svg><small>Este mes ${short(d.at(-1).dia)} por día</small></div>`}).join('');
+  UI.ar=ar;UI.as=as;return `<div class="mms">${out}</div>`;
+}
+function vInforme(){
+  const s=scope(),m=s.m,ps=m.puntos.filter(p=>!UI.ar||p.p===UI.ar),rows=s.rows;
+  const porArea=!UI.ar&&!UI.as?ps.map(p=>({n:p.p,v:p.venta,c:colorArea(p.p)})):group(rows,r=>r.v).slice(0,6).map((x,i)=>({n:corto(x.k,28)||x.k,v:x.n,c:PAL[i]}));
+  return `<div class="filters np"><button data-print>Imprimir o guardar PDF</button></div>
+  <h3>Informe gráfico · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3>
+  <div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card"><h3>${esc(p.p)}</h3>${gauge(p)}</div>`).join('')}</div>
+  <div class="card"><h3>Meta, venta y proyección por área</h3>${agrupadas(ps)}</div>
+  <div class="grid2"><div class="card"><h3>${!UI.ar&&!UI.as?'Participación por área':'Participación por vendedor (6 primeros)'}</h3>${dona(porArea)}</div><div class="card"><h3>Concentración de clientes</h3>${pareto(rows)}</div></div>
+  <div class="grid2"><div class="card"><h3>10 productos que más venden</h3>${barrasH(group(rows.filter(r=>!isSvc(r.d)),r=>r.d).slice(0,10))}</div><div class="card"><h3>10 clientes que más compran</h3>${barrasH(group(rows,r=>r.t).slice(0,10),'#104281')}</div></div>
+  <div class="card"><h3>Venta por día hábil, mes a mes y por área <small>(según el área actual de cada vendedor; no incluye vendedores sin ventas este mes)</small></h3>${mensualAreas()}</div>`;
+}
+document.addEventListener('click',e=>{if(e.target.closest('[data-print]'))print()});
+
+/* ========== conexión con Google Drive (solo lectura) ========== */
+const DRV='https://www.googleapis.com/drive/v3/files';
+const CFG=()=>({...(window.CONFIG||{}),...store.get('cfg',{})});
+let token='', tokenClient=null, vistos={}, ciclo=null, leyendo=false;
+const folderId=v=>(String(v||'').match(/folders\/([\w-]+)/)||[,String(v||'').trim()])[1];
+function conectar(silencioso){
+  const c=CFG();
+  if(!c.clientId||!c.folderId){$('#cfg').showModal();return}
+  if(!window.google?.accounts){status('No cargó el inicio de sesión de Google. Revise la conexión y recargue.',true);return}
+  if(!/^[\w-]+$/.test(folderId(c.folderId))){status('El ID de la carpeta no es válido',true);return}
+  tokenClient=google.accounts.oauth2.initTokenClient({client_id:c.clientId,scope:'https://www.googleapis.com/auth/drive.readonly',
+    callback:r=>{if(r.error){status('Google no autorizó el acceso: '+r.error,true);return}token=r.access_token;$('#open').textContent='Actualizar ahora';$('#salir').hidden=false;sincronizar()},
+    error_callback:()=>status('Se cerró la ventana de Google. Pulse Conectar para intentarlo de nuevo.',true)});
+  tokenClient.requestAccessToken(silencioso?{prompt:''}:{});
+}
+async function api(url){
+  const r=await fetch(url,{headers:{Authorization:'Bearer '+token}});
+  if(r.status===401){token='';$('#open').textContent='Reconectar Drive';throw new Error('La sesión venció. Pulse Reconectar Drive.')}
+  if(r.status===403||r.status===404)throw new Error('Su cuenta no tiene acceso a la carpeta, o la API de Drive no está activada ('+r.status+').');
+  if(!r.ok)throw new Error('Drive respondió '+r.status);
+  return r;
+}
+async function listar(){
+  const q=encodeURIComponent(`'${folderId(CFG().folderId)}' in parents and trashed=false`);
+  const r=await api(`${DRV}?q=${q}&orderBy=modifiedTime desc&pageSize=100&fields=files(id,name,mimeType,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`);
+  return (await r.json()).files||[];
+}
+async function bajar(f){
+  const hoja=f.mimeType==='application/vnd.google-apps.spreadsheet';
+  const url=hoja?`${DRV}/${f.id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`:`${DRV}/${f.id}?alt=media&supportsAllDrives=true`;
+  return new File([await (await api(url)).blob()],f.name);
+}
+async function sincronizar(){
+  clearTimeout(ciclo);if(!token||leyendo)return;leyendo=true;
+  try{
+    const fs=(await listar()).filter(f=>/\.xls[xm]$/i.test(f.name)||f.mimeType==='application/vnd.google-apps.spreadsheet').sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime));
+    const act=fs.find(f=>/seguimiento/i.test(f.name)), his=fs.find(f=>f!==act&&/hist[oó]ric|por_asesor|enero/i.test(f.name));
+    if(!act)throw new Error('En la carpeta no hay un Excel cuyo nombre contenga "seguimiento"');
+    const ocupado=playing||document.activeElement.matches('#view input,#view select');
+    if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');if(await load(await bajar(act)))vistos.act=act.id+act.modifiedTime}
+    if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){if(await loadHist(await bajar(his)))vistos.his=his.id+his.modifiedTime}
+    if(M&&!ocupado)status(`Drive conectado · datos del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
+  }catch(e){console.error(e);status(e.message,true)}
+  finally{leyendo=false;if(token)ciclo=setTimeout(sincronizar,60000)}
+}
+$('#open').onclick=$('#open2').onclick=()=>token?sincronizar():conectar(false);
+$('#salir').onclick=()=>{const t=token;token='';clearTimeout(ciclo);if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};
+$('#ajustes').onclick=()=>{const c=CFG();$('#c_id').value=c.clientId||'';$('#c_folder').value=c.folderId||'';$('#cfg').showModal()};
+$('#c_ok').onclick=()=>{store.set('cfg',{clientId:$('#c_id').value.trim(),folderId:folderId($('#c_folder').value)});vistos={};$('#cfg').close();status('Datos guardados. Pulse Conectar Drive.')};
+$('#c_no').onclick=()=>$('#cfg').close();
+$('#manual').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
+

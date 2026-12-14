@@ -86,3 +86,5 @@ body[data-sec=visitas] #gf,body[data-sec=visitas] #corte,body[data-sec=visitas] 
 a.boton{display:inline-block;border:1px solid var(--line);border-radius:8px;padding:6px 12px;text-decoration:none;color:var(--ink);background:var(--card)}
 /* v9 otros */
 .otros .big{font-size:16px;margin:0 0 10px}.otros .big b{font-size:28px}.otros table{margin-bottom:12px}tr.fo td{background:#f3f5f4;font-style:italic}.heat tr.fo td{background:transparent}.otros tr[data-punto]:hover,.otros tr[data-f]:hover{background:#eef4fc;cursor:pointer}
+/* v10 auditoría */
+.row.elegido,tr.elegido td,li.elegido{background:#fff4cc}path.elegido{stroke:#17241f;stroke-width:4}

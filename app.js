@@ -462,10 +462,10 @@ function parseHist(buf){
   for(const name of wb.SheetNames){
     const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});if(!a.length)continue;
     const H=a[0].map(h=>String(h||'').trim().toLowerCase()),col=n=>H.findIndex(h=>h.startsWith(n));
-    const c=[col('vendedor'),col('fecha'),col('tercero'),col('descrip'),col('cantidad'),col('venta neta')];
-    if(c.some(i=>i<0))continue;
+    const c=[col('vendedor'),col('fecha'),col('tercero'),col('descrip'),col('cantidad'),col('venta neta'),col('documento')];
+    if(c.slice(0,6).some(i=>i<0))continue;
     for(let k=1;k<a.length;k++){const r=a[k],v=r[c[0]],f=r[c[1]];if(!v||typeof f!=='number')continue;
-      rows.push([id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]])])}
+      rows.push([id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]]),c[6]<0?'':String(r[c[6]]??'')])}
   }
   if(!rows.length)throw new Error('No encontré ventas. Se necesitan las columnas Vendedor, Fecha, Tercero, Descripción, Cantidad y Venta Neta.');
   return {rows,V,T,P};
@@ -478,7 +478,7 @@ async function loadHist(file){
 }
 /* histórico (meses anteriores) + mes en curso */
 function todas(){
-  const mes=ym(M.corte),a=HS.rows.filter(r=>ym(r[1])<mes).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5]}));
+  const mes=ym(M.corte),a=HS.rows.filter(r=>ym(r[1])<mes).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5],doc:r[6]}));
   return a.concat(M.rows);
 }
 function duenos(){
@@ -503,7 +503,11 @@ function clientes(){
     else if(rec>21&&rec>2*Math.max(ciclo,7))est='En riesgo';
     else if(antes>0&&rec3<antes*.6)est='Comprando menos';
     else est='Activo';
-    return {...c,ult,rec,ciclo,prom,est,v:last.v,linea:o?.k||'',area:o?.a||'',sinVend:!o,compras:dias.length};
+    const anio=Math.floor(mesAct/12),mm=Array.from({length:mesAct%12+1},()=>({n:0,q:0,c:0,docs:new Set()})),todosDocs=new Set();
+    for(const r of c.rows){const k=ym(r.f);if(Math.floor(k/12)!==anio||k>mesAct)continue;const x=mm[k%12];x.n+=r.n;x.q+=r.q;if(r.n>0){const d=(r.doc||'')+'#'+r.f;x.docs.add(d);todosDocs.add(d)}}
+    mm.forEach(x=>{x.c=x.docs.size;delete x.docs});
+    const nc=todosDocs.size,activos=mm.filter(x=>x.n>0).length,cerr=mm.slice(0,mesAct%12),u3=sum(cerr.slice(-3),x=>x.n)/3,p3=sum(cerr.slice(-6,-3),x=>x.n)/3,tend=p3>0?u3/p3-1:null;
+    return {...c,mm,nc,activos,tend,ticket:nc?c.total/nc:0,ult,rec,ciclo,prom,est,v:last.v,linea:o?.k||'',area:o?.a||'',sinVend:!o,compras:dias.length};
   }).filter(Boolean).sort((a,b)=>b.prom-a.prom);
   clKey=key;return CL;
 }
@@ -524,52 +528,101 @@ function barrasMes(data,key,title){
   const W=560,H=200,B=20,top=Math.max(...data.map(d=>d[key]),1)*1.15,bw=W/data.length;
   return `<div class="card"><h3>${title}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${data.map((d,i)=>{const h=Math.max(d[key],0)/top*(H-B-16),x=i*bw,y=H-B-h;return `<rect x="${x+4}" y="${y}" width="${bw-8}" height="${h}" rx="4" fill="${d.act?'#104281':'#86b6ef'}"/><text x="${x+bw/2}" y="${y-4}" text-anchor="middle">${Math.round(d[key]/1e6)}</text><text x="${x+bw/2}" y="${H-5}" text-anchor="middle">${d.mes}${d.act?'*':''}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-tip="${d.mes}${d.act?' (parcial)':''}|Venta: ${money(d.n)}|Días hábiles: ${d.dh}|Por día hábil: ${money(d.dia)}"/>`}).join('')}</svg><div class="leg">Cifras en millones. * Mes en curso, incompleto.</div></div>`;
 }
+const FREQ={'1':['Solo 1 mes',1,1],'2':['2 a 3 meses',2,3],'4':['4 a 7 meses',4,7],'8':['8 meses o más',8,99]};
+const nmes=()=>ym(M.corte)%12+1;
+const flecha=t=>t==null?'—':`<span class="${t>=0?'up':'down'}">${t>=0?'▲':'▼'} ${pct(Math.abs(t))}</span>`;
+const miles=n=>Math.abs(n)>=1e6?(n/1e6).toLocaleString('es-CO',{maximumFractionDigits:1})+' M':n?Math.round(n/1e3).toLocaleString('es-CO')+' K':'·';
+const METRICA={n:['Valor comprado',x=>x.n,miles],c:['Número de compras',x=>x.c,v=>v||'·'],q:['Unidades',x=>x.q,v=>v?Math.round(v).toLocaleString('es-CO'):'·']};
+function lectura(c){
+  const meses=nmes(),sin=c.mm.map((x,i)=>x.n>0?null:MES[i]).filter(Boolean),mejor=c.mm.reduce((a,x,i)=>x.n>c.mm[a].n?i:a,0);
+  const t=[`Compró en <b>${c.activos} de ${meses} meses</b>, con ${c.nc} compras y un promedio de <b>${money(c.ticket)}</b> por compra.`,`Su mejor mes fue <b>${MES[mejor]}</b> (${money(c.mm[mejor].n)}).`];
+  if(sin.length&&sin.length<meses)t.push(`Sin compras en: ${sin.join(', ')}.`);
+  if(c.tend!=null)t.push(`Los últimos 3 meses cerrados van ${c.tend>=0?'<b>por encima</b>':'<b>por debajo</b>'} de los 3 anteriores en ${pct(Math.abs(c.tend))}.`);
+  if(c.ciclo)t.push(`Compra cada ${Math.round(c.ciclo)} días y lleva ${c.rec} sin comprar${c.rec>c.ciclo*1.5?': <b>ya está atrasado</b>':''}.`);
+  return t.join(' ');
+}
 function fichaCliente(c){
-  const meses=[...Array(ym(M.corte)%12+1).keys()].map(i=>({mes:MES[i],n:sum(c.rows.filter(r=>moDe(r.f)===i),r=>r.n),act:i===moDe(M.corte)}));meses.forEach(m=>{m.dh=0;m.dia=0});
-  const prods=group(c.rows.filter(r=>!isSvc(r.d)),r=>r.d);
+  const meses=c.mm,max=Math.max(...meses.map(m=>m.n),1),ventas=c.rows.filter(r=>!isSvc(r.d));
+  const prods=group(ventas,r=>r.d);
   const dejo=prods.filter(p=>{const rs=c.rows.filter(r=>r.d===p.k&&r.n>0);return new Set(rs.map(r=>ym(r.f))).size>=2&&M.corte-Math.max(...rs.map(r=>r.f))>60}).slice(0,5);
-  const mios=new Set(c.rows.map(r=>code(r.d))),base=new Set(prods.slice(0,3).map(p=>p.k));
-  const par=new Set(),todos=clientes();todos.forEach(o=>{if(o.k!==c.k&&o.rows.filter(r=>base.has(r.d)).length>1)par.add(o.k)});
-  const cnt=new Map();todos.filter(o=>par.has(o.k)).forEach(o=>new Set(o.rows.filter(r=>r.n>0&&!isSvc(r.d)&&!mios.has(code(r.d))).map(r=>r.d)).forEach(d=>cnt.set(d,(cnt.get(d)||0)+1)));
+  const mios=new Set(c.rows.map(r=>code(r.d))),base=new Set(prods.slice(0,3).map(p=>p.k)),cnt=new Map();
+  clientes().forEach(o=>{if(o.k===c.k||o.rows.filter(r=>base.has(r.d)).length<2)return;new Set(o.rows.filter(r=>r.n>0&&!isSvc(r.d)&&!mios.has(code(r.d))).map(r=>r.d)).forEach(d=>cnt.set(d,(cnt.get(d)||0)+1))});
   const sug=[...cnt].sort((a,b)=>b[1]-a[1]).slice(0,5);
-  const max=Math.max(...meses.map(m=>m.n),1);
   const li=(a,f,v)=>a.length?'<ul>'+a.map(x=>`<li>${f(x)}</li>`).join('')+'</ul>':`<p>${v}</p>`;
-  return `<div class="card sel"><h3>${esc(c.t)} ${cbadge(c.est)} <button data-cli="">Cerrar</button></h3>
-  <p>Última compra <b>${dlabel(c.ult)}</b> (hace ${c.rec} días)${c.ciclo?`, normalmente compra cada ${Math.round(c.ciclo)} días`:''}. Lo atendió ${esc(c.v)}. En el año: <b>${money(c.total)}</b>.</p>
-  ${meses.map(m=>`<div class="row"><span>${m.mes}</span>${bar(m.n/max,[0,'n'])}<em>${short(m.n)}</em></div>`).join('')}
-  <div class="two"><div><h3>Lo que más compra</h3>${li(prods.slice(0,6),p=>esc(p.k)+' · '+short(p.n),'Sin productos.')}</div>
-  <div><h3>Dejó de llevar <small>(hace más de 60 días)</small></h3>${li(dejo,p=>esc(p.k),'Nada relevante.')}<h3>Para ofrecerle <small>(llevan clientes con compras parecidas)</small></h3>${li(sug,([p])=>esc(p),'Sin sugerencias.')}</div></div></div>`;
+  const top=prods.slice(0,12),pm=top.map(p=>{const v=meses.map(()=>0);c.rows.forEach(r=>{if(r.d===p.k&&ym(r.f)<=ym(M.corte)&&Math.floor(ym(r.f)/12)===Math.floor(ym(M.corte)/12))v[moDe(r.f)]+=r.q});return [p,v]});
+  const facturas=[...c.rows.reduce((m,r)=>{const k=r.f+'#'+(r.doc||''),o=m.get(k)||{f:r.f,doc:r.doc,v:r.v,n:0,p:[]};o.n+=r.n;o.p.push(`${corto(r.d,30)} (${Math.round(r.q)})`);m.set(k,o);return m},new Map()).values()].sort((a,b)=>b.f-a.f);
+  const dias=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>[d,facturas.filter(x=>x.n>0&&wd(x.f)===d).length]).filter(x=>x[1]),md=Math.max(...dias.map(x=>x[1]),1);
+  return `<div class="card sel" id="ficha"><h3>${esc(c.t)} ${cbadge(c.est)} <button data-cli="">Cerrar ficha</button></h3>
+  <p>${lectura(c)}</p><p>Última compra <b>${dlabel(c.ult)}</b>. Lo atendió ${esc(c.v)}${c.area?' · '+esc(c.area):''}.</p>
+  <div class="kpis">${kpi('Comprado en el año',short(c.total),money(c.total))}${kpi('Número de compras',c.nc,c.activos+' meses con compra')}${kpi('Ticket promedio',short(c.ticket),'por compra')}${kpi('Tendencia 3 meses',flecha(c.tend),'contra los 3 anteriores')}</div>
+  <h3>Comportamiento mes a mes</h3><div class="sc"><table class="mx"><tr><th>Mes</th><th>Comprado</th><th></th><th>Compras</th><th>Unidades</th><th>Ticket</th></tr>${meses.map((m,i)=>`<tr><td>${MES[i]}${i===nmes()-1?'*':''}</td><td>${money(m.n)}</td><td style="width:40%">${bar(m.n/max,[0,'n'])}</td><td>${m.c}</td><td>${Math.round(m.q).toLocaleString('es-CO')}</td><td>${m.c?short(m.n/m.c):'—'}</td></tr>`).join('')}</table></div>
+  <h3>Qué lleva cada mes <small>(unidades, 12 productos principales)</small></h3><div class="sc"><table class="mx"><tr><th>Producto</th>${meses.map((_,i)=>`<th>${MES[i]}</th>`).join('')}<th>Valor año</th></tr>${pm.map(([p,v])=>`<tr><td>${esc(p.k)}</td>${v.map(x=>`<td class="${x?'on':''}">${x?Math.round(x):'·'}</td>`).join('')}<td>${short(p.n)}</td></tr>`).join('')}</table></div>
+  <div class="two"><div><h3>Lo que más compra</h3>${li(prods.slice(0,6),p=>esc(p.k)+' · '+short(p.n),'Sin productos.')}<h3>Qué día compra</h3>${dias.map(([d,n])=>`<div class="row"><span>${d}</span>${bar(n/md,[0,'n'])}<em>${n}</em></div>`).join('')}</div>
+  <div><h3>Dejó de llevar <small>(hace más de 60 días)</small></h3>${li(dejo,p=>esc(p.k),'Nada relevante.')}<h3>Para ofrecerle <small>(llevan clientes con compras parecidas)</small></h3>${li(sug,([p])=>esc(p),'Sin sugerencias.')}</div></div>
+  <h3>Sus compras <small>(${facturas.length} documentos)</small></h3><div class="sc scroll"><table><tr><th>Fecha</th><th>Documento</th><th>Valor</th><th>Lo atendió</th><th>Productos (unidades)</th></tr>${facturas.slice(0,200).map(x=>`<tr><td>${dlabel(x.f)}</td><td>${esc(x.doc)}</td><td>${money(x.n)}</td><td>${esc(x.v)}</td><td>${esc(x.p.join(', '))}</td></tr>`).join('')}</table></div></div>`;
 }
 function tablaClientes(){
-  const q=(UI.cq||'').toLowerCase(),g=gestion();
-  let a=enAlcance().filter(c=>(!UI.ce||c.est===UI.ce)&&(!UI.csin||c.sinVend)&&(!q||(c.t+' '+c.v).toLowerCase().includes(q)));
-  return a;
+  const q=(UI.cq||'').toLowerCase().split(/\s+/).filter(Boolean),f=FREQ[UI.cf],mi=UI.cm===''||UI.cm==null?null:+UI.cm;
+  const a=enAlcance().filter(c=>(!UI.ce||c.est===UI.ce)&&(!UI.csin||c.sinVend)&&(!f||(c.activos>=f[1]&&c.activos<=f[2]))&&(mi===null||((c.mm[mi]?.n>0)===(UI.cmm!=='no')))&&q.every(w=>(c.t+' '+c.v).toLowerCase().includes(w)));
+  const orden={total:c=>c.total,prom:c=>c.prom,nc:c=>c.nc,ticket:c=>c.ticket,rec:c=>c.rec,tend:c=>c.tend??-9e9,activos:c=>c.activos,nombre:c=>c.t};
+  const k=UI.cs||'total';
+  return a.sort(k==='nombre'?(x,y)=>x.t.replace(/^\d+\s*/,'').localeCompare(y.t.replace(/^\d+\s*/,'')):(x,y)=>orden[k](y)-orden[k](x));
 }
 function filasClientes(){
-  const a=tablaClientes(),g=gestion(),E=['Pendiente','Llamado','Visitado','Hizo pedido','No le interesa'];
-  return `<div class="sc"><table><tr><th>Cliente</th><th>Estado</th><th>Compra mensual prom.</th><th>Última compra</th><th>Días sin comprar</th><th>Compra cada</th><th>Lo atendió</th><th>Gestión</th><th>Motivo / nota</th></tr>${a.slice(0,100).map(c=>`<tr><td><a href="#" data-cli="${esc(c.k)}">${esc(c.t)}</a></td><td>${cbadge(c.est)}</td><td>${money(c.prom)}</td><td>${dlabel(c.ult)}</td><td>${c.rec}</td><td>${c.ciclo?Math.round(c.ciclo)+' días':'—'}</td><td>${esc(c.v)}${c.sinVend?' <span class="b n">sin ventas este mes</span>':''}</td><td><select data-ge="${esc(c.k)}">${opts(E,g[c.k]?.e||'Pendiente')}</select></td><td><input data-gn="${esc(c.k)}" value="${esc(g[c.k]?.n||'')}"></td></tr>`).join('')}</table></div><small>${Math.min(a.length,100)} de ${a.length} clientes, ordenados por compra mensual. Exporte para verlos todos.</small>`;
+  const a=tablaClientes(),g=gestion(),E=['Pendiente','Llamado','Visitado','Hizo pedido','No le interesa'],PP=50,pags=Math.max(Math.ceil(a.length/PP),1),p=Math.min(UI.cp||0,pags-1),ver=a.slice(p*PP,p*PP+PP);
+  const th=(k,t)=>`<th><a href="#" data-cs="${k}">${t}${(UI.cs||'total')===k?' ↓':''}</a></th>`,nombre=c=>`<td><a href="#" data-cli="${esc(c.k)}">${esc(c.t)}</a></td>`;
+  let h;
+  if(UI.cmode==='gestion')h=`<tr>${th('nombre','Cliente')}<th>Estado</th>${th('prom','Compra mensual prom.')}<th>Última compra</th>${th('rec','Días sin comprar')}<th>Compra cada</th><th>Lo atendió</th><th>Gestión</th><th>Motivo / nota</th></tr>${ver.map(c=>`<tr>${nombre(c)}<td>${cbadge(c.est)}</td><td>${money(c.prom)}</td><td>${dlabel(c.ult)}</td><td>${c.rec}</td><td>${c.ciclo?Math.round(c.ciclo)+' días':'—'}</td><td>${esc(c.v)}${c.sinVend?' <span class="b n">sin ventas este mes</span>':''}</td><td><select data-ge="${esc(c.k)}">${opts(E,g[c.k]?.e||'Pendiente')}</select></td><td><input data-gn="${esc(c.k)}" value="${esc(g[c.k]?.n||'')}"></td></tr>`).join('')}`;
+  else{const [,val,fmt]=METRICA[UI.cv||'n'];
+    h=`<tr>${th('nombre','Cliente')}<th>Estado</th>${[...Array(nmes()).keys()].map(i=>`<th>${MES[i]}${i===nmes()-1?'*':''}</th>`).join('')}${th('total','Total año')}${th('nc','Compras')}${th('activos','Meses')}${th('ticket','Ticket')}${th('tend','Tendencia')}</tr>${ver.map(c=>{const mx=Math.max(...c.mm.map(val),1);return `<tr>${nombre(c)}<td>${cbadge(c.est)}</td>${c.mm.map((x,i)=>{const v=val(x);return `<td class="hc" style="background:rgba(42,120,214,${v>0?(.1+.55*v/mx).toFixed(2):0})" data-tip="${MES[i]}|${money(x.n)}|${x.c} compras|${Math.round(x.q)} unidades">${fmt(v)}</td>`}).join('')}<td><b>${short(c.total)}</b></td><td>${c.nc}</td><td>${c.activos}</td><td>${short(c.ticket)}</td><td>${flecha(c.tend)}</td></tr>`}).join('')}`}
+  return `<div class="sc"><table class="mx">${h}</table></div><div class="pag"><button data-cp="${p-1}" ${p?'':'disabled'}>‹ Anterior</button><span>Página ${p+1} de ${pags} · ${a.length.toLocaleString('es-CO')} clientes · ${short(sum(a,c=>c.total))} en el año</span><button data-cp="${p+1}" ${p<pags-1?'':'disabled'}>Siguiente ›</button></div>`;
+}
+function analisisCartera(a){
+  const n=nmes(),filas=[...Array(n).keys()].map(i=>{
+    const hoy=a.filter(c=>c.mm[i].n>0),nuevos=hoy.filter(c=>c.mm.slice(0,i).every(x=>x.n<=0)).length,vuelven=i>1?hoy.filter(c=>c.mm[i-1].n<=0&&c.mm.slice(0,i-1).some(x=>x.n>0)).length:0;
+    const antes=i?a.filter(c=>c.mm[i-1].n>0):[],siguen=antes.filter(c=>c.mm[i].n>0).length,venta=sum(a,c=>c.mm[i].n),compras=sum(a,c=>c.mm[i].c);
+    return {i,clientes:hoy.length,nuevos:i?nuevos:null,vuelven:i>1?vuelven:null,dejan:i?antes.length-siguen:null,ret:antes.length?siguen/antes.length:null,venta,compras,ticket:compras?venta/compras:0}});
+  const max=Math.max(...filas.map(f=>f.clientes),1),tot=sum(a,c=>c.total)||1,ord=[...a].sort((x,y)=>y.total-x.total);
+  const conc=[10,50,200].map(k=>[`Los ${k} que más compran`,sum(ord.slice(0,k),c=>c.total)/tot]);
+  const fr=Object.values(FREQ).map(([t,lo,hi])=>{const x=a.filter(c=>c.activos>=lo&&c.activos<=hi);return [t,x.length,sum(x,c=>c.total)/tot]});
+  const v=x=>x??'—';
+  return `<div class="card"><h3>Comportamiento de los clientes mes a mes</h3><div class="sc"><table class="mx"><tr><th>Mes</th><th>Clientes que compraron</th><th></th><th>Nuevos</th><th>Vuelven tras no comprar</th><th>No repitieron</th><th>Retención</th><th>Compras</th><th>Ticket promedio</th><th>Venta</th></tr>${filas.map(f=>`<tr><td>${MES[f.i]}${f.i===n-1?'*':''}</td><td><b>${f.clientes}</b></td><td style="width:18%">${bar(f.clientes/max,[0,'n'])}</td><td>${v(f.nuevos)}</td><td>${v(f.vuelven)}</td><td>${v(f.dejan)}</td><td>${f.ret==null?'—':pct(f.ret)}</td><td>${f.compras}</td><td>${short(f.ticket)}</td><td>${short(f.venta)}</td></tr>`).join('')}</table></div><small>* Mes en curso, incompleto: sus cifras de retención todavía van a subir. “No repitieron” compraron el mes anterior y no en este.</small></div>
+  <div class="grid2"><div class="card"><h3>Con qué frecuencia compran</h3>${fr.map(([t,c,p])=>`<div class="row"><span>${t}</span>${bar(p,[0,'n'])}<em>${c} clientes · ${pct(p)} de la venta</em></div>`).join('')}</div><div class="card"><h3>Concentración de la venta</h3>${conc.map(([t,p])=>`<div class="row"><span>${t}</span>${bar(p,[0,'n'])}<em>${pct(p)}</em></div>`).join('')}</div></div>`;
 }
 function vClientes(){
   if(!HS)return `<div class="card" style="text-align:center"><h3>Cargue el histórico de ventas</h3><p>Ponga en la carpeta de Drive el archivo de enero a noviembre (nombre con “historico” o “por_asesor”).</p><button data-hist>Seleccionar histórico</button></div>`;
   const a=enAlcance(),data=porMes(),ult=Math.max(...HS.rows.map(r=>r[1]));
   const sel=UI.cli&&clientes().find(c=>c.k===UI.cli),sv=riesgo(a).concat(a.filter(c=>c.est==='Perdido')).filter(c=>c.sinVend);
-  return `<div class="card"><small>Histórico: ${esc(HS.name)} (hasta ${dlabel(ult)}) + mes en curso hasta ${dlabel(M.corte)}.</small> <button data-hist>Cambiar histórico</button></div>
+  const o=(v,t,s)=>`<option value="${v}" ${String(s??'')===String(v)?'selected':''}>${t}</option>`;
+  return `<div class="card"><small>Histórico: ${esc(HS.name)} (hasta ${dlabel(ult)}) + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final.</small> <button data-hist>Cambiar histórico</button></div>
   <div class="sevs six">${CEST.map(([e,c])=>{const x=a.filter(y=>y.est===e);return `<button class="sv ${c} ${UI.ce===e?'on':''}" data-ce="${e}"><b>${x.length}</b>${e}<small>${short(sum(x,y=>y.prom))} / mes</small></button>`}).join('')}</div>
   ${sv.length?`<div class="card warn"><b>${sv.length} clientes en riesgo o perdidos fueron atendidos por alguien que no registra ventas este mes</b> (${short(sum(sv,c=>c.prom))} de compra mensual). Conviene reasignarlos. <button data-csin>${UI.csin?'Ver todos':'Ver solo estos'}</button></div>`:''}
+  <div class="card"><h3>Buscar y filtrar clientes</h3><div class="filters"><input type="search" id="cq" placeholder="Nombre, NIT o vendedor" value="${esc(UI.cq||'')}">
+  <select data-cf="ce">${o('','Todos los estados',UI.ce)}${CEST.map(([e])=>o(e,e,UI.ce)).join('')}</select>
+  <select data-cf="cmm">${o('si','Compraron en',UI.cmm||'si')}${o('no','NO compraron en',UI.cmm)}</select>
+  <select data-cf="cm">${o('','cualquier mes',UI.cm)}${[...Array(nmes()).keys()].map(i=>o(i,MES[i],UI.cm)).join('')}</select>
+  <select data-cf="cf">${o('','Cualquier frecuencia',UI.cf)}${Object.entries(FREQ).map(([k,x])=>o(k,x[0],UI.cf)).join('')}</select>
+  <select data-cf="cmode">${o('mes','Ver compras mes a mes',UI.cmode||'mes')}${o('gestion','Ver gestión de contacto',UI.cmode)}</select>
+  <select data-cf="cv">${Object.entries(METRICA).map(([k,x])=>o(k,x[0],UI.cv||'n')).join('')}</select>
+  <button data-clim>Limpiar</button><button data-csv>Exportar lista</button></div><small>Toque un cliente para ver su ficha completa. Toque un encabezado para ordenar.</small><div id="ctab">${filasClientes()}</div></div>
   ${sel?fichaCliente(sel):''}
-  <div class="grid2">${barrasMes(data,'n','Venta por mes')}${barrasMes(data,'dia','Venta por día hábil (comparación justa)')}</div>
-  <div class="card"><h3>A quién contactar</h3><div class="filters"><input type="search" id="cq" placeholder="Buscar cliente, NIT o vendedor" value="${esc(UI.cq||'')}"><button data-csv>Exportar lista</button></div><div id="ctab">${filasClientes()}</div></div>`;
+  ${analisisCartera(a)}
+  <div class="grid2">${barrasMes(data,'n','Venta por mes')}${barrasMes(data,'dia','Venta por día hábil (comparación justa)')}</div>`;
 }
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-hist],[data-ce],[data-cli],[data-csin],[data-csv]');if(!t)return;
+  const t=e.target.closest('[data-hist],[data-ce],[data-cli],[data-csin],[data-csv],[data-cs],[data-cp],[data-clim]');if(!t)return;
   if(t.hasAttribute('data-hist'))$('#hfile').click();
-  else if(t.hasAttribute('data-ce')){UI.ce=UI.ce===t.dataset.ce?'':t.dataset.ce;render(true)}
-  else if(t.hasAttribute('data-csin')){UI.csin=!UI.csin;render(true)}
-  else if(t.hasAttribute('data-cli')){e.preventDefault();UI.cli=t.dataset.cli;render(true);$('.sel')?.scrollIntoView({block:'center'})}
-  else{const g=gestion();csv('clientes_a_contactar.csv',[['Cliente','Estado','Compra mensual promedio','Total año','Última compra','Días sin comprar','Compra cada (días)','Lo atendió','Área actual','Gestión','Nota'],...tablaClientes().map(c=>[c.t,c.est,Math.round(c.prom),Math.round(c.total),dlabel(c.ult),c.rec,c.ciclo?Math.round(c.ciclo):'',c.v,c.area,g[c.k]?.e||'Pendiente',g[c.k]?.n||''])])}
+  else if(t.hasAttribute('data-ce')){UI.ce=UI.ce===t.dataset.ce?'':t.dataset.ce;UI.cp=0;render(true)}
+  else if(t.hasAttribute('data-csin')){UI.csin=!UI.csin;UI.cp=0;render(true)}
+  else if(t.hasAttribute('data-cs')){e.preventDefault();UI.cs=t.dataset.cs;UI.cp=0;$('#ctab').innerHTML=filasClientes()}
+  else if(t.hasAttribute('data-cp')){UI.cp=+t.dataset.cp;$('#ctab').innerHTML=filasClientes()}
+  else if(t.hasAttribute('data-clim')){UI.cq=UI.ce=UI.cm=UI.cf='';UI.cmm='si';UI.csin=false;UI.cp=0;render(true)}
+  else if(t.hasAttribute('data-cli')){e.preventDefault();UI.cli=t.dataset.cli;render(true);$('#ficha')?.scrollIntoView({block:'start'})}
+  else{const g=gestion(),ms=[...Array(nmes()).keys()];csv('clientes.csv',[['Cliente','Estado','Total año','Compras','Meses con compra','Ticket promedio',...ms.map(i=>'Valor '+MES[i]),...ms.map(i=>'Compras '+MES[i]),'Última compra','Días sin comprar','Compra cada (días)','Lo atendió','Área actual','Gestión','Nota'],...tablaClientes().map(c=>[c.t,c.est,Math.round(c.total),c.nc,c.activos,Math.round(c.ticket),...c.mm.map(x=>Math.round(x.n)),...c.mm.map(x=>x.c),dlabel(c.ult),c.rec,c.ciclo?Math.round(c.ciclo):'',c.v,c.area,g[c.k]?.e||'Pendiente',g[c.k]?.n||''])])}
 });
+document.addEventListener('change',e=>{const k=e.target.dataset.cf;if(k){UI[k]=e.target.value;UI.cp=0;render(true)}});
 const guardaG=(k,f,v)=>{const g=gestion();g[k]={...g[k],[f]:v};store.set('gestion',g)};
-document.addEventListener('input',e=>{if(e.target.id==='cq'){UI.cq=e.target.value;$('#ctab').innerHTML=filasClientes()}else if(e.target.dataset.gn)guardaG(e.target.dataset.gn,'n',e.target.value)});
+document.addEventListener('input',e=>{if(e.target.id==='cq'){UI.cq=e.target.value;UI.cp=0;$('#ctab').innerHTML=filasClientes()}else if(e.target.dataset.gn)guardaG(e.target.dataset.gn,'n',e.target.value)});
 document.addEventListener('change',e=>{if(e.target.dataset.ge)guardaG(e.target.dataset.ge,'e',e.target.value)});
 $('#hfile').onchange=e=>{const f=e.target.files[0];if(f)loadHist(f);e.target.value=''};
 
@@ -626,19 +679,29 @@ const DRV='https://www.googleapis.com/drive/v3/files';
 const CFG=()=>({...(window.CONFIG||{}),...store.get('cfg',{})});
 let token='', tokenClient=null, vistos={}, ciclo=null, leyendo=false;
 const folderId=v=>(String(v||'').match(/folders\/([\w-]+)/)||[,String(v||'').trim()])[1];
+/* copia de los archivos en este navegador, para abrir con datos sin esperar a Google */
+const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('metas',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+async function copia(modo,k,v){try{const d=await db();return await new Promise((ok,no)=>{const st=d.transaction('f',modo==='get'?'readonly':'readwrite').objectStore('f'),r=modo==='get'?st.get(k):modo==='put'?st.put(v,k):st.clear();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}catch(e){console.warn(e)}}
+const conectado=()=>{$('#open').textContent='Actualizar ahora';$('#salir').hidden=false};
+async function arrancar(){
+  const s=store.get('tk',null),a=await copia('get','act'),h=await copia('get','his');
+  if(a&&await load(new File([a.blob],a.name))){vistos.act=a.ver;$('#salir').hidden=false;if(h&&await loadHist(new File([h.blob],h.name)))vistos.his=h.ver;
+    status(`Datos guardados del ${new Date(a.fecha).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}. Pulse Conectar Drive para actualizar.`)}
+  if(s&&s.exp>Date.now()){token=s.t;conectado();sincronizar()}
+}
 function conectar(silencioso){
   const c=CFG();
   if(!c.clientId||!c.folderId){$('#cfg').showModal();return}
   if(!window.google?.accounts){status('No cargó el inicio de sesión de Google. Revise la conexión y recargue.',true);return}
   if(!/^[\w-]+$/.test(folderId(c.folderId))){status('El ID de la carpeta no es válido',true);return}
   tokenClient=google.accounts.oauth2.initTokenClient({client_id:c.clientId,scope:'https://www.googleapis.com/auth/drive.readonly',
-    callback:r=>{if(r.error){status('Google no autorizó el acceso: '+r.error,true);return}token=r.access_token;$('#open').textContent='Actualizar ahora';$('#salir').hidden=false;sincronizar()},
+    callback:r=>{if(r.error){status('Google no autorizó el acceso: '+r.error,true);return}token=r.access_token;store.set('tk',{t:token,exp:Date.now()+((+r.expires_in||3600)-60)*1000});conectado();sincronizar()},
     error_callback:()=>status('Se cerró la ventana de Google. Pulse Conectar para intentarlo de nuevo.',true)});
   tokenClient.requestAccessToken(silencioso?{prompt:''}:{});
 }
 async function api(url){
   const r=await fetch(url,{headers:{Authorization:'Bearer '+token}});
-  if(r.status===401){token='';$('#open').textContent='Reconectar Drive';throw new Error('La sesión venció. Pulse Reconectar Drive.')}
+  if(r.status===401){token='';store.set('tk',null);$('#open').textContent='Reconectar Drive';throw new Error('La sesión venció. Pulse Reconectar Drive.')}
   if(r.status===403||r.status===404)throw new Error('Su cuenta no tiene acceso a la carpeta, o la API de Drive no está activada ('+r.status+').');
   if(!r.ok)throw new Error('Drive respondió '+r.status);
   return r;
@@ -660,17 +723,17 @@ async function sincronizar(){
     const act=fs.find(f=>/seguimiento/i.test(f.name)), his=fs.find(f=>f!==act&&/hist[oó]ric|por_asesor|enero/i.test(f.name));
     if(!act)throw new Error('En la carpeta no hay un Excel cuyo nombre contenga "seguimiento"');
     const ocupado=playing||document.activeElement.matches('#view input,#view select');
-    if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');if(await load(await bajar(act)))vistos.act=act.id+act.modifiedTime}
-    if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){if(await loadHist(await bajar(his)))vistos.his=his.id+his.modifiedTime}
+    if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');const f=await bajar(act);if(await load(f)){vistos.act=act.id+act.modifiedTime;await copia('put','act',{blob:f,name:f.name,ver:vistos.act,fecha:act.modifiedTime})}}
+    if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){const f=await bajar(his);if(await loadHist(f)){vistos.his=his.id+his.modifiedTime;await copia('put','his',{blob:f,name:f.name,ver:vistos.his})}}
     if(M&&!ocupado)status(`Drive conectado · datos del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
   }catch(e){console.error(e);status(e.message,true)}
   finally{leyendo=false;if(token)ciclo=setTimeout(sincronizar,60000)}
 }
 $('#open').onclick=$('#open2').onclick=()=>token?sincronizar():conectar(false);
-$('#salir').onclick=()=>{const t=token;token='';clearTimeout(ciclo);if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};
+$('#salir').onclick=async()=>{const t=token;token='';clearTimeout(ciclo);store.set('tk',null);await copia('clear');if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};
 $('#ajustes').onclick=()=>{const c=CFG();$('#c_id').value=c.clientId||'';$('#c_folder').value=c.folderId||'';$('#cfg').showModal()};
 $('#c_ok').onclick=()=>{store.set('cfg',{clientId:$('#c_id').value.trim(),folderId:folderId($('#c_folder').value)});vistos={};$('#cfg').close();status('Datos guardados. Pulse Conectar Drive.')};
 $('#c_no').onclick=()=>$('#cfg').close();
 $('#manual').onclick=()=>$('#file').click();
 $('#file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''};
-
+arrancar();

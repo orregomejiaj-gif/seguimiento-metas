@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Registrar visita · Distribuciones Johnson</title><link rel="icon" href="logo.jpg">
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f3f5f4;color:#17241f}
+header{background:#0d3b2e;color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center}header img{height:44px;background:#fff;border-radius:8px;padding:3px 6px}header h1{font-size:18px;margin:0}
+main{max-width:560px;margin:0 auto;padding:14px}.card{background:#fff;border:1px solid #dde4e1;border-radius:14px;padding:14px 16px;margin-bottom:12px}
+label{display:block;font-weight:600;margin:12px 0 4px}label i{color:#d03b3b;font-style:normal}
+input,textarea{width:100%;font:inherit;padding:12px;border:1px solid #c3cbc8;border-radius:10px;background:#fff}textarea{min-height:84px;resize:vertical}
+button{font:inherit;font-weight:700;border-radius:12px;border:0;padding:14px;width:100%;background:#0f6b52;color:#fff;margin-top:16px}button:disabled{opacity:.45}button.sec{background:#e7ecea;color:#17241f;margin-top:8px}
+#gps{border-left:6px solid #eda100}#gps.ok{border-left-color:#008300}#gps.mal{border-left-color:#d03b3b}#gps b{display:block}#gps small{color:#5d6b66}
+#msg{font-weight:600}.ok{color:#0a6b0a}.mal{color:#b02a2a}.nota{font-size:13px;color:#5d6b66}
+</style></head>
+<body>
+<header><img src="logo.jpg" alt="Distribuciones Johnson"><h1>Registrar visita</h1></header>
+<main>
+<div class="card" id="gps"><b id="gpst">Buscando su ubicación…</b><small id="gpsd">Acepte el permiso de ubicación cuando el celular lo pida.</small><button type="button" class="sec" id="gpsr">Actualizar ubicación</button></div>
+<form class="card" id="f" autocomplete="off">
+<label for="asesor">Su nombre (asesor) <i>*</i></label><input id="asesor" required maxlength="80" autocomplete="name">
+<label for="cliente">Nombre del cliente visitado <i>*</i></label><input id="cliente" required maxlength="120">
+<label for="atiende">Nombre de quien te atiende <i>*</i></label><input id="atiende" required maxlength="120">
+<label for="logro">Qué lograste en la visita <i>*</i></label><textarea id="logro" required maxlength="1000"></textarea>
+<label for="pendientes">Qué pendientes te quedan <i>*</i></label><textarea id="pendientes" required maxlength="1000"></textarea>
+<label for="observacion">Tienes alguna observación: algo importante que debamos tener en cuenta <i>*</i></label><textarea id="observacion" required maxlength="1000"></textarea>
+<button id="enviar" disabled>Guardar visita</button>
+<p id="msg" role="status"></p>
+<p class="nota">Al guardar, se envía a la empresa su ubicación de este momento, con la fecha y la hora. No se hace seguimiento cuando la página está cerrada.</p>
+</form>
+</main>
+<script src="config.js?v=5"></script>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),CAMPOS=['asesor','cliente','atiende','logro','pendientes','observacion'];
+const leer=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},guardar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+const h=location.hash.match(/v=([\w-]+)/);if(h)guardar('claveVisita',h[1]); // se deja en el enlace para poder agregarlo a la pantalla de inicio
+const clave=leer('claveVisita',''),SERV=(window.CONFIG||{}).servicio||'';
+let pos=null,vigia=null,enviando=false;
+const msg=(t,c)=>{$('#msg').textContent=t;$('#msg').className=c||''};
+const listo=()=>{$('#enviar').disabled=!pos||!clave||enviando};
+function gps(cls,t,d){$('#gps').className='card '+cls;$('#gpst').textContent=t;$('#gpsd').textContent=d}
+function ubicar(){
+  pos=null;listo();
+  if(!navigator.geolocation)return gps('mal','Este celular no permite leer la ubicación','Use Chrome o Safari actualizados.');
+  if(vigia!==null)navigator.geolocation.clearWatch(vigia);
+  gps('','Buscando su ubicación…','Acepte el permiso de ubicación cuando el celular lo pida.');
+  vigia=navigator.geolocation.watchPosition(p=>{pos=p;const m=Math.round(p.coords.accuracy);
+    gps(m<=100?'ok':'',m<=100?'Ubicación lista':'Ubicación aproximada: salga a un sitio abierto',`Precisión ±${m} m · ${new Date(p.timestamp).toLocaleTimeString('es-CO')}`);listo()},
+    e=>{pos=null;listo();gps('mal',e.code===1?'Falta permitir la ubicación':'No se pudo leer la ubicación',e.code===1?'Actívela en el candado junto a la dirección de la página y vuelva a intentarlo.':'Encienda el GPS y toque "Actualizar ubicación".')},
+    {enableHighAccuracy:true,maximumAge:0,timeout:30000});
+}
+async function mandar(d){
+  // text/plain evita la consulta previa del navegador, que el servicio de Google no responde
+  const r=await fetch(SERV,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)});
+  if(!r.ok)throw new Error('red');
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'servicio');
+}
+/* visitas sin señal: quedan en el celular y se envían después (el Id evita duplicados) */
+async function pendientesEnvio(){
+  if(enviando||!clave)return;enviando=true;listo();
+  let cola=leer('colaVisitas',[]),n=0;
+  try{while(cola.length){await mandar({...cola[0],v:clave});cola=leer('colaVisitas',[]).slice(1);guardar('colaVisitas',cola);n++}
+    if(n)msg(n===1?'✓ Visita guardada.':`✓ ${n} visitas guardadas.`,'ok')}
+  catch(e){msg(e.message==='clave'?'El enlace no es válido. Pida el enlace actualizado.':e.message==='datos'?'El servicio rechazó los datos. Revise los campos.':`Sin conexión: ${cola.length} visita(s) guardada(s) en el celular. Se enviarán solas al volver la señal.`,'mal')}
+  enviando=false;listo();
+}
+$('#f').addEventListener('submit',e=>{
+  e.preventDefault();if(!pos||!clave||enviando)return;
+  const d={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8)};
+  for(const c of CAMPOS){d[c]=$('#'+c).value.trim();if(!d[c]){msg('Complete todos los campos.','mal');$('#'+c).focus();return}}
+  Object.assign(d,{lat:pos.coords.latitude,lng:pos.coords.longitude,precision:pos.coords.accuracy,capturado:new Date(pos.timestamp).toLocaleString('es-CO')});
+  guardar('colaVisitas',[...leer('colaVisitas',[]),d]);guardar('asesorVisita',d.asesor);
+  CAMPOS.slice(1).forEach(c=>$('#'+c).value='');msg('Guardando…');pendientesEnvio();ubicar();
+});
+$('#gpsr').onclick=ubicar;
+$('#asesor').value=leer('asesorVisita','');
+addEventListener('online',pendientesEnvio);setInterval(pendientesEnvio,60000);
+if(!clave)msg('Abra el enlace completo que le compartieron.','mal');
+ubicar();pendientesEnvio();
+</script>
+</body></html>

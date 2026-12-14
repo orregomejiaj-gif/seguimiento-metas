@@ -241,12 +241,13 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador'}],
-  cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar'}]};
+  cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar'}],
+  visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas'}]};
 const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
 function ir(tab){if(tab===UI.tab)return;stop();UI.tab=tab;UI.cq=UI.cs=UI.cli='';UI.csin=false;if(tab==='ccontacto'&&!REC.includes(UI.ce))UI.ce='';UI.cp=0;UI.sel=null;UI.estado='';
@@ -873,8 +874,8 @@ function cartera(sin=[]){
   if(u('ft'))a=[...a].sort((x,y)=>y.total-x.total).slice(0,+UI.ft);
   return a;
 }
-const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',ft:'Los que más compran',fp:'Producto'};
-const FSEC={meta:['ar','as','day','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc']};
+const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',va:'Asesor',ft:'Los que más compran',fp:'Producto'};
+const FSEC={meta:['ar','as','day','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc'],visitas:['va']};
 function fTexto(k){
   const v=UI[k];
   if(k==='as')return M.lineas.find(l=>l.key===v)?.n||v;
@@ -883,7 +884,7 @@ function fTexto(k){
   if(k==='cf')return FREQ[v][0];
   if(k==='ke')return EDADES[v][0];
   if(k==='kc')return corte2(CAR.docs.find(d=>d.k===v)?.t||v,40);
-  if(k==='ka'||k==='kv'||k==='ks')return v;
+  if(k==='ka'||k==='kv'||k==='ks'||k==='va')return v;
   if(k==='ft')return 'Los '+v;
   return corto(v,40)&&(k==='mp'||k==='fp'||k==='mc'?corto(v,40):v);
 }
@@ -1142,5 +1143,42 @@ document.addEventListener('input',e=>{if(e.target.id==='kq'){UI.kq=e.target.valu
 document.addEventListener('click',e=>{
   const p=e.target.closest('[data-kp]');if(p){UI.kp=(UI.kp||0)+ +p.dataset.kp;$('#ktabla').innerHTML=tablaK();return}
   if(e.target.id==='kcsv')csv('cartera_para_gestion.csv',[['Cliente','NIT o cédula','Teléfono','Ciudad','Vendedor','Debe neto','Facturas','Días más antiguo','Última compra'],...buscarK(cclientes(cdocs())).filter(c=>c.neto>0).map(c=>[c.t,c.k,c.tel,c.ciu,c.vend,Math.round(c.neto),c.nf,c.dias,c.ult?fecha(c.ult):''])]);
+});
+/* ========== visitas de asesores externos ========== */
+let VIS=null,visErr='',visCargando=false;
+async function cargarVisitas(){
+  if(visCargando)return;visCargando=true;
+  try{const d=await pedir({accion:'visitas'});if(!d.registros)throw new Error('El registro de visitas todavía no está activado.');VIS={...d,t:Date.now()};visErr=''}
+  catch(e){visErr=e.message;VIS=VIS&&{...VIS,t:Date.now()}}
+  visCargando=false;
+  if(seccion(UI.tab)==='visitas'&&!document.activeElement.matches('#view input'))render(true);
+}
+const enlaceVisita=()=>VIS?new URL('visita.html#v='+VIS.clave,location.href).href:'';
+function pideVisitas(){
+  if(!clave&&!visErr)visErr='Abra la plataforma con el enlace completo para ver las visitas.';
+  if(clave&&(!VIS&&!visErr||VIS&&Date.now()-VIS.t>60000))cargarVisitas();
+  return VIS?'':`<div class="card ${visErr?'warn':''}">${esc(visErr||'Cargando…')} ${visErr?'<button data-vr>Reintentar</button>':''}</div>`;
+}
+function vVform(){
+  const falta=pideVisitas();if(falta)return falta;
+  const u=enlaceVisita(),wa='https://wa.me/?text='+encodeURIComponent('Registre aquí cada visita a clientes: '+u);
+  return `<div class="card lect" style="--c:#0f6b52"><h3>Enlace para los asesores externos</h3><p>Este enlace solo sirve para <b>registrar visitas</b>: no muestra ventas, comisiones ni cartera. Envíelo a cada asesor y pídale que lo guarde en la pantalla de inicio del celular.</p>
+  <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a> <a class="boton" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>`;
+}
+const vfila=r=>({id:r[0],fh:String(r[1]),asesor:String(r[2]),cliente:String(r[3]),atiende:r[4],logro:r[5],pend:r[6],obs:r[7],lat:+r[8],lng:+r[9],prec:r[10]});
+function vVlista(){
+  const falta=pideVisitas();if(falta)return falta;
+  const todas=VIS.registros.map(vfila).reverse(),l=todas.filter(x=>!UI.va||x.asesor===UI.va);
+  const d=new Date(),iso=x=>new Date(x-x.getTimezoneOffset()*6e4).toISOString().slice(0,10),hoy=iso(d),semana=iso(new Date(d-6*864e5));
+  const g=new Map();todas.forEach(x=>g.set(x.asesor,(g.get(x.asesor)||0)+1));const top=Math.max(...g.values(),1);
+  return `<div class="hero">${kpi('Visitas hoy',l.filter(x=>x.fh.startsWith(hoy)).length,'Registradas en el día')}${kpi('Últimos 7 días',l.filter(x=>x.fh.slice(0,10)>=semana).length,new Set(l.filter(x=>x.fh.slice(0,10)>=semana).map(x=>x.cliente.toLowerCase())).size+' clientes distintos')}${kpi('Total registradas',l.length,UI.va?esc(UI.va):g.size+' asesores')}</div>
+  ${todas.length?`<div class="card"><h3>Visitas por asesor <small>(clic para filtrar)</small></h3>${[...g].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="row hb" data-f="va:${esc(k)}" data-tip="${esc(k)}|${n} visitas"><span>${esc(k)}</span><div class="bar"><i style="width:${n/top*100}%;background:#0f6b52"></i></div><em>${n}</em></div>`).join('')}</div>`:''}
+  <div class="card"><h3>Visitas registradas</h3><p><button data-vr>Actualizar</button> <button data-vx>Exportar</button> <a class="boton" href="${esc(VIS.hoja)}" target="_blank" rel="noopener">Abrir en Google Sheets</a></p>
+  ${l.length?`<div class="sc"><table><tr><th>Fecha y hora</th><th>Asesor</th><th>Cliente</th><th>Atendió</th><th>Logro</th><th>Pendientes</th><th>Observación</th><th>Ubicación</th></tr>${l.slice(0,100).map(x=>`<tr><td>${esc(x.fh.slice(0,16))}</td><td>${esc(x.asesor)}</td><td><b>${esc(x.cliente)}</b></td><td>${esc(x.atiende)}</td><td class="nov">${esc(x.logro)}</td><td class="nov">${esc(x.pend)}</td><td class="nov">${esc(x.obs)}</td><td><a href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Ver mapa</a><br><small>±${esc(x.prec)} m</small></td></tr>`).join('')}</table></div>${l.length>100?'<p class="nota">Se muestran las 100 más recientes.</p>':''}`:'<p>Todavía no hay visitas registradas.</p>'}</div>`;
+}
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-vr]')){visErr='';if(VIS)VIS.t=0;else render(true);cargarVisitas()}
+  if(e.target.closest('[data-vc]')){const i=$('#venlace');i.select();navigator.clipboard?.writeText(i.value).catch(()=>document.execCommand('copy'));e.target.textContent='Copiado ✓'}
+  if(e.target.closest('[data-vx]'))csv('visitas.csv',[['Fecha y hora','Asesor','Cliente','Atendió','Logro','Pendientes','Observación','Latitud','Longitud','Precisión (m)'],...VIS.registros.map(vfila).filter(x=>!UI.va||x.asesor===UI.va).map(x=>[x.fh,x.asesor,x.cliente,x.atiende,x.logro,x.pend,x.obs,String(x.lat),String(x.lng),x.prec])]);
 });
 arrancar();

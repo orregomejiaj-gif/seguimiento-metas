@@ -144,12 +144,40 @@ function periodo(s){
 }
 const rank=(items,attr)=>{const max=Math.max(...items.map(x=>x.pp||0),1.2);return items.sort((a,b)=>(b.pp||0)-(a.pp||0)).map(x=>`<div class="row" ${attr(x)} data-tip="${esc(x.n||x.p)}|Vamos: ${money(x.venta)}|Deberíamos ir: ${money(x.esp)}|Proyección: ${money(x.proy)}"><span>${esc(x.n||x.p)}</span>${bar((x.pp||0)/max,x.est,1/max)}<em>${x.meta?pct(x.pp):'Sin meta'} ${badge(x.est).replace(/ (En meta|En riesgo|Crítico|Sin meta)</,'<')}</em></div>`).join('')};
 const celda=v=>Math.abs(v)<1?'0':Math.abs(v)>=999500?(v/1e6).toLocaleString('es-CO',{maximumFractionDigits:1})+' M':Math.abs(v)>=1000?Math.round(v/1000).toLocaleString('es-CO')+' mil':Math.round(v).toLocaleString('es-CO');
+/* ventas de personas sin línea de meta: en el Excel quedan como "Otros" (suman al área y al equipo) */
+function otros(){
+  const conMeta=new Set(M.lineas.map(l=>l.key));
+  return M.rows.filter(x=>!conMeta.has(x.k)&&(!UI.ar||x.a===UI.ar)&&!(UI.sinSub&&!(M.puntos.find(p=>p.p===x.a)||{}).meta));
+}
+const areaDe=x=>x.a||'Sin asignar';
+function otrosCard(){
+  if(UI.as)return '';
+  const rs=otros();if(!rs.length)return '';
+  const todas=M.rows.filter(x=>(!UI.ar||x.a===UI.ar)&&!(UI.sinSub&&!(M.puntos.find(p=>p.p===x.a)||{}).meta)),total=sum(rs,x=>x.n),venta=sum(todas,x=>x.n);
+  const conMeta=new Set(M.lineas.map(l=>l.key)),tienen=new Set(M.rows.filter(x=>conMeta.has(x.k)).map(x=>x.v));
+  const per=group(rs,x=>x.v+'\u0001'+areaDe(x)),areas=[...new Set(todas.map(areaDe))].map(a=>{const t=sum(todas.filter(x=>areaDe(x)===a),x=>x.n),o=sum(rs.filter(x=>areaDe(x)===a),x=>x.n);return {a,t,o}}).filter(x=>x.o).sort((a,b)=>b.o-a.o);
+  return `<div class="card otros"><h3>Otros: ventas de personas sin meta <small>(suman al área y al equipo · clic en una persona para ver su venta)</small></h3>
+  <p class="big"><b>${money(total)}</b> · ${venta?pct(total/venta):'—'} de la venta${UI.ar?' de '+esc(UI.ar):''}</p>
+  <div class="sc"><table><tr><th>Área</th><th>Vendido por asesores con meta</th><th>Vendido en Otros</th><th>Total del área</th></tr>${areas.map(x=>`<tr data-punto="${esc(x.a)}"><td>${esc(x.a)}</td><td>${money(x.t-x.o)}</td><td><b>${money(x.o)}</b></td><td>${money(x.t)}</td></tr>`).join('')}</table></div>
+  <div class="sc"><table><tr><th>Persona</th><th>Área donde suma</th><th>Venta</th><th>% de Otros</th><th>Documentos</th></tr>${per.map(o=>{const [v,a]=o.k.split('\u0001');return `<tr data-f="mv:${esc(v)}"><td>${esc(v)}${tienen.has(v)?' <small>(antes de cambiar de área)</small>':''}</td><td>${esc(a)}</td><td>${money(o.n)}</td><td>${total?pct(o.n/total):'—'}</td><td>${o.docs.size}</td></tr>`}).join('')}</table></div></div>`;
+}
+/* filas "Otros" del mapa diario */
+function filasOtros(){
+  if(UI.as||UI.estado&&UI.estado!=='Sin meta')return '';
+  const rs=otros();
+  return [...new Set(rs.map(areaDe))].map(a=>`<tr class="fo" data-punto="${esc(a)}"><td>Otros (sin meta)</td><td>${esc(a)}</td><td>—</td><td>${short(sum(rs.filter(x=>areaDe(x)===a),x=>x.n))}</td><td>—</td><td>—</td><td>—</td><td>${badge(['Sin meta','n'])}</td><td></td></tr>`).join('');
+}
+function calorOtros(ds){
+  if(UI.as)return '';
+  const rs=otros();
+  return [...new Set(rs.map(areaDe))].map(a=>{let ceros=0;const tds=ds.map(d=>{const v=sum(rs.filter(x=>x.f===d.f&&areaDe(x)===a),x=>x.n);if(v<1)ceros++;return `<td><i style="background:${v<1?'#000':'#d5dcda'};color:${v<1?'#fff':'#17241f'}" data-day="${d.f}" data-tip="Otros · ${esc(a)} · ${dlabel(d.f)}|Venta: ${money(v)}|Sin meta asignada">${celda(v)}</i></td>`}).join('');return `<tr class="fo"><td>Otros · ${esc(a)}</td>${tds}<td class="ceros">${ceros}</td></tr>`}).join('');
+}
 function calor(lines){
   const ds=M.days.filter(d=>d.f<=M.corte&&d.w>0);
   /* [fondo, texto] según el cumplimiento del día; negro = no vendió */
   const color=(v,q)=>v<1?['#000','#fff']:[['#d03b3b','#fff'],['#ec9a9a','#17241f'],['#f0efec','#17241f'],['#86b6ef','#17241f'],['#2a78d6','#fff']][q<.4?0:q<.85?1:q<1.15?2:q<1.6?3:4];
-  return `<div class="sc"><table class="heat"><tr><th>Asesor</th>${ds.map(d=>`<th>${wd(d.f)} ${dlabel(d.f).slice(0,2)}</th>`).join('')}<th>Días en 0</th></tr>${lines.filter(l=>l.meta).map(l=>{let ceros=0;const tds=ds.map(d=>{const v=sum(M.rows.filter(r=>r.f===d.f&&r.k===l.key),r=>r.n),md=l.meta*d.w/M.total,[bg,fg]=color(v,v/md);if(v<1)ceros++;return `<td><i style="background:${bg};color:${fg}" data-day="${d.f}" data-tip="${esc(l.n)} · ${dlabel(d.f)}|Venta: ${money(v)}|Meta del día: ${money(md)}|${pct(v/md)}">${celda(v)}</i></td>`}).join('');return `<tr><td data-line="${esc(l.key)}">${esc(l.n)}</td>${tds}<td class="ceros">${ceros}</td></tr>`}).join('')}</table></div>
-  <div class="leg"><span style="background:#000"></span>sin ventas (0) <span style="background:#d03b3b"></span>menos de 40% <span style="background:#ec9a9a"></span>40–85% <span style="background:#f0efec;outline:1px solid #c3cbc8"></span>cerca de la meta <span style="background:#86b6ef"></span>115–160% <span style="background:#2a78d6"></span>más de 160% de la meta del día</div>`;
+  return `<div class="sc"><table class="heat"><tr><th>Asesor</th>${ds.map(d=>`<th>${wd(d.f)} ${dlabel(d.f).slice(0,2)}</th>`).join('')}<th>Días en 0</th></tr>${lines.filter(l=>l.meta).map(l=>{let ceros=0;const tds=ds.map(d=>{const v=sum(M.rows.filter(r=>r.f===d.f&&r.k===l.key),r=>r.n),md=l.meta*d.w/M.total,[bg,fg]=color(v,v/md);if(v<1)ceros++;return `<td><i style="background:${bg};color:${fg}" data-day="${d.f}" data-tip="${esc(l.n)} · ${dlabel(d.f)}|Venta: ${money(v)}|Meta del día: ${money(md)}|${pct(v/md)}">${celda(v)}</i></td>`}).join('');return `<tr><td data-line="${esc(l.key)}">${esc(l.n)}</td>${tds}<td class="ceros">${ceros}</td></tr>`}).join('')}${calorOtros(ds)}</table></div>
+  <div class="leg"><span style="background:#000"></span>sin ventas (0) <span style="background:#d03b3b"></span>menos de 40% <span style="background:#ec9a9a"></span>40–85% <span style="background:#f0efec;outline:1px solid #c3cbc8"></span>cerca de la meta <span style="background:#86b6ef"></span>115–160% <span style="background:#2a78d6"></span>más de 160% de la meta del día <span style="background:#d5dcda"></span>Otros (sin meta)</div>`;
 }
 /* comisiones */
 function extraHTML(){
@@ -171,7 +199,7 @@ function vAsesores(){
   return `<div class="filters"><select id="fe"><option value="">Todos los estados</option>${opts(['Crítico','En riesgo','En meta','Sin meta'],UI.estado)}</select></div>
   ${UI.sel?detalle(m):''}
   <div class="card"><h3>Seguimiento por asesor <small>(de menor a mayor proyección; clic para ver detalle)</small></h3><div class="sc"><table><tr><th>Asesor</th><th>Punto</th><th>Meta</th><th>Venta</th><th>% meta</th><th>Proyectado</th><th>Requerido/día</th><th>Estado</th><th>Compromiso</th></tr>
-  ${ls.map(l=>`<tr><td><a href="#" data-sel="${esc(l.key)}">${esc(l.n)}</a></td><td>${esc(l.p)}</td><td>${short(l.meta)}</td><td>${short(l.venta)}</td><td>${pct(l.av)}</td><td>${pct(l.pp)}</td><td>${l.meta?short(l.dia):'—'}</td><td>${badge(l.est)}</td><td><input class="com" data-c="${esc(l.key)}" value="${esc(com[l.key]||'')}" placeholder="Acción / fecha"></td></tr>`).join('')}</table></div></div>`;
+  ${ls.map(l=>`<tr><td><a href="#" data-sel="${esc(l.key)}">${esc(l.n)}</a></td><td>${esc(l.p)}</td><td>${short(l.meta)}</td><td>${short(l.venta)}</td><td>${pct(l.av)}</td><td>${pct(l.pp)}</td><td>${l.meta?short(l.dia):'—'}</td><td>${badge(l.est)}</td><td><input class="com" data-c="${esc(l.key)}" value="${esc(com[l.key]||'')}" placeholder="Acción / fecha"></td></tr>`).join('')}${filasOtros()}</table></div></div>${otrosCard()}`;
 }
 function group(rows,f){const g=new Map();rows.forEach(r=>{const k=f(r),o=g.get(k)||{k,n:0,q:0,docs:new Set()};o.n+=r.n;o.q+=r.q;o.docs.add(r.doc);g.set(k,o)});return [...g.values()].sort((a,b)=>b.n-a.n)}
 const gtable=(g,title,max=100)=>`<div class="sc"><table><tr><th>${title}</th><th>Venta neta</th><th>Documentos</th><th>Cantidad</th></tr>${g.slice(0,max).map(o=>`<tr ${({Cliente:'mc',Producto:'mp',Vendedor:'mv'})[title]&&UI.tab!=='consultas'?`data-f="${({Cliente:'mc',Producto:'mp',Vendedor:'mv'})[title]}:${esc(o.k)}"`:''}><td>${esc(o.k)}</td><td>${money(o.n)}</td><td>${o.docs.size}</td><td>${o.q.toLocaleString('es-CO',{maximumFractionDigits:1})}</td></tr>`).join('')}</table></div>${g.length>max?`<small>Se muestran ${max} de ${g.length}. En Consultas puede exportar el detalle.</small>`:''}`;
@@ -675,6 +703,7 @@ function vVamos(){
   <div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card clic" data-punto="${esc(p.p)}"><h3>${esc(p.p)}</h3>${gauge(p)}</div>`).join('')}</div>
   <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>${!UI.ar&&!UI.as?'Participación por área':'Participación por vendedor'}</h3>${dona(part)}</div></div>
   <div class="card"><h3>Avance por asesor <small>(línea negra: dónde debería ir · punteada: meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.venta-a.venta))}</div>
+  ${otrosCard()}
   <div class="grid2"><div class="card"><h3>10 productos que más venden</h3>${barrasH(group(rows,r=>r.d).slice(0,10),'#2a78d6','mp')}</div><div class="card"><h3>10 clientes del mes</h3>${barrasH(group(rows,r=>r.t).slice(0,10),'#1baf7a','mc')}</div></div>
   ${periodo(s)}${excluir(s)}`;
 }
@@ -687,7 +716,8 @@ function vDeber(){
   <div class="card"><h3>Real frente a lo esperado, acumulado</h3>${lineasSVG([{n:'Real',c:'#2a78d6',v:D.map(d=>d.av)},{n:'Esperado',c:'#8a9a94',v:D.map(d=>d.ae),d:1}],D.map(d=>dlabel(d.f)),D.map(d=>d.past?d.f:''))}</div>
   <div class="card"><h3>Adelanto o atraso acumulado <small>(clic en un día para ver cómo íbamos)</small></h3>${diferencia(s)}</div>
   <div class="grid2"><div class="card"><h3>Por área</h3>${marcas(puntosVista(s.m).map(p=>({...p})))}</div><div class="card"><h3>Por asesor, de más atrasado a más adelantado</h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>a.venta/a.esp-b.venta/b.esp))}</div></div>
-  <div class="card"><h3>Mapa diario: quién cumplió cada día</h3>${calor(ls)}</div>`;
+  <div class="card"><h3>Mapa diario: quién cumplió cada día</h3>${calor(ls)}</div>
+  ${otrosCard()}`;
 }
 function vProy(){
   const s=scope(),ult=workdays().slice(-5),w5=sum(ult,d=>d.w),r5=w5?sum(s.rows.filter(r=>ult.some(d=>d.f===r.f)),r=>r.n)/w5:0;

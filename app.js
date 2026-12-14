@@ -60,15 +60,16 @@ const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 function model(sim){
   const ov=sim?UI.sim:{};
   const lineas=M.lineas.map(l=>{const meta=ov[l.key]??l.meta;const r=calc(meta,sum(M.rows.filter(x=>x.k===l.key),x=>x.n));
-    r.com=meta?rate(M.escala[l.p],r.pp)*r.proy:0;return {...l,...r}});
+    r.com=meta?rate(M.escala[l.p],r.av)*r.venta:0;r.comx=meta?rate(M.escala[l.p],r.pp)*r.proy:0;return {...l,...r}});
   const puntos=M.puntos.map(p=>{const ls=lineas.filter(l=>l.p===p.p);
     const base=sum(M.lineas.filter(l=>l.p===p.p),l=>l.meta), cambio=sum(ls,l=>l.meta)-base;
     const r=calc(Math.max(p.meta+cambio,0),sum(M.rows.filter(x=>x.a===p.p),x=>x.n));
-    r.com=sum(ls,l=>l.com);
-    r.lider=M.lider&&M.lider.punto===p.p&&r.meta?rate(M.lider.esc,r.pp)*r.proy:0;r.com+=r.lider;
+    r.com=sum(ls,l=>l.com);r.comx=sum(ls,l=>l.comx);
+    const esLider=M.lider&&M.lider.punto===p.p&&r.meta;
+    r.lider=esLider?rate(M.lider.esc,r.av)*r.venta:0;r.com+=r.lider;r.comx+=esLider?rate(M.lider.esc,r.pp)*r.proy:0;
     return {...p,...r}});
   const inc=puntos.filter(p=>!(UI.sinSub&&!p.meta));
-  const t=calc(sum(inc,p=>p.meta),sum(inc,p=>p.venta));t.com=sum(puntos,p=>p.com);
+  const t=calc(sum(inc,p=>p.meta),sum(inc,p=>p.venta));t.com=sum(puntos,p=>p.com);t.comx=sum(puntos,p=>p.comx);
   return {lineas,puntos,t};
 }
 
@@ -182,14 +183,14 @@ function calor(lines){
 /* comisiones */
 function extraHTML(){
   const s=scope();if(!s.linea||!s.meta)return '';
-  const cierre=s.proy+UI.extra,pp=cierre/s.meta,c=rate(M.escala[s.linea.p],pp)*cierre;
-  return `<p>Si vendo <b>${money(UI.extra)}</b> por encima de mi ritmo, cierro en <b>${money(cierre)}</b> (${pct(pp)}) y mi comisión sería <b style="font-size:22px">${money(c)}</b></p>`;
+  const total=s.venta+UI.extra,av=total/s.meta,c=rate(M.escala[s.linea.p],av)*total;
+  return `<p>Si vendo <b>${money(UI.extra)}</b> más de lo que llevo, quedo en <b>${money(total)}</b> (${pct(av)} de la meta) y mi comisión sería <b style="font-size:22px">${money(c)}</b></p>`;
 }
 function tiers(esc_,meta,venta,proy){
   if(!meta)return '<p>Sin meta asignada: no hay comisión calculable.</p>';
   if(!esc_.some(([,p])=>p))return '<p>El Excel no tiene porcentaje de comisión definido para esta área.</p>';
-  const pp=proy/meta,act=esc_.filter(([t])=>pp+1e-9>=t).length-1;
-  return `<div class="sc"><table class="tiers"><tr><th>Si cierro en</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>Ganaría</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel que proyecto':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p)}</b></td></tr>`}).join('')}</table></div>`;
+  const pp=venta/meta,act=esc_.filter(([t])=>pp+1e-9>=t).length-1;
+  return `<div class="sc"><table class="tiers"><tr><th>Si llego a</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>Ganaría</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel en que voy':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p)}</b></td></tr>`}).join('')}</table></div>`;
 }
 const lider=m=>m.puntos.find(p=>M.lider&&p.p===M.lider.punto);
 function vAsesores(){
@@ -262,7 +263,7 @@ function render(keep){
   $('#empty').hidden=true;$('#app').hidden=false;
   // cuadre contra el Excel: siempre con la última fecha y sin filtros
   const d0=UI.day,sn=UI.sinSub;UI.day=null;UI.sinSub=false;setDay();const all=model().t;UI.day=d0;UI.sinSub=sn;setDay();
-  const ok=Math.abs(all.venta-M.xl.venta)<2&&Math.abs(all.meta-M.xl.meta)<2&&Math.abs(all.proy-M.xl.proy)<2&&Math.abs(all.com-M.xl.com)<2;
+  const ok=Math.abs(all.venta-M.xl.venta)<2&&Math.abs(all.meta-M.xl.meta)<2&&Math.abs(all.proy-M.xl.proy)<2&&Math.abs(all.comx-M.xl.com)<2;
   $('#check').className='b '+(ok?'g':'r');$('#check').textContent=ok?'✓ Cuadra con la hoja Panel':'⚠ No cuadra con Panel: recalcule y guarde el Excel';
   $('#corte').textContent=`${M.mesMeta?'Metas: '+M.mesMeta+(M.mesAviso.startsWith('⚠')?' '+M.mesAviso:'')+' · ':''}Corte ${dlabel(M.corte)} · día hábil ${M.trans} de ${M.total}`;
   if(!keep)filtros();
@@ -271,6 +272,7 @@ function render(keep){
   pintarNav();
   $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
+  graficasAnchas();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes'}],
@@ -279,6 +281,12 @@ const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos
   visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas'}]};
 const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
+/* en celular las gráficas anchas se deslizan de lado para que la letra se lea */
+function graficasAnchas(){
+  document.querySelectorAll('#view svg[viewBox]').forEach(g=>{const w=g.viewBox.baseVal.width;if(w<400||g.parentElement.classList.contains('gx'))return;
+    const c=document.createElement('div');c.className='gx '+(w>=800?'gxl':w>=500?'gxm':'gxs');g.before(c);c.append(g);if(g.querySelector('[data-mes]'))c.scrollLeft=c.scrollWidth});
+  document.querySelector('#sub .on')?.scrollIntoView({block:'nearest',inline:'center'});
+}
 function marcarSeleccion(){
   document.querySelectorAll('#view [data-f]').forEach(el=>{const v=el.dataset.f,i=v.indexOf(':'),k=v.slice(0,i);if(hay(k)&&String(UI[k])===v.slice(i+1))el.classList.add('elegido')});
 }
@@ -286,7 +294,8 @@ function ir(tab){if(tab===UI.tab)return;stop();UI.tab=tab;UI.cq=UI.cs=UI.cli='';
   if(seccion(tab)!=='meta'){UI.day=null;UI.sinSub=false}ultima[seccion(tab)]=tab}
 function pintarNav(){
   const act=seccion(UI.tab);
-  $('#sec').innerHTML=Object.entries(SEC).map(([k,[t,d,tabs]])=>`<button class="${k===act?'on':''}" data-tab="${ultima[k]||Object.keys(tabs)[0]}"><b>${t}${k==='meta'&&UI.urg?` <i>${UI.urg}</i>`:''}</b><span>${d}</span></button>`).join('');
+  const corta={meta:['📊','Meta'],clientes:['👥','Clientes'],comisiones:['💰','Comisión'],cartera:['🧾','Cartera'],visitas:['📍','Visitas']};
+  $('#sec').innerHTML=Object.entries(SEC).map(([k,[t,d,tabs]])=>`<button class="${k===act?'on':''}" data-i="${corta[k][0]}" data-s="${corta[k][1]}" data-tab="${ultima[k]||Object.keys(tabs)[0]}"><b>${t}${k==='meta'&&UI.urg?` <i>${UI.urg}</i>`:''}</b><span>${d}</span></button>`).join('');
   $('#sub').innerHTML=Object.entries(SEC[act][2]).map(([k,t])=>`<button class="${k===UI.tab?'on':''}" data-tab="${k}">${t}</button>`).join('');
   document.body.dataset.sec=act;
   $('#corte').hidden=false;
@@ -770,7 +779,7 @@ function porTipo(a){
 }
 const TIPOS=[['repite','Repiten','#2a78d6'],['regresa','Regresan','#1baf7a'],['nuevo','Nuevos','#eda100']];
 function apiladas(a,campo){
-  const d=porTipo(a),W=900,H=250,L=64,B=22,top=Math.max(...d.map(m=>sum(TIPOS,t=>m[t[0]][campo])),1)*1.1,bw=(W-L)/d.length,fmt=campo==='v'?short:v=>Math.round(v).toLocaleString('es-CO');
+  const d=porTipo(a),W=900,H=250,L=84,B=22,top=Math.max(...d.map(m=>sum(TIPOS,t=>m[t[0]][campo])),1)*1.1,bw=(W-L)/d.length,fmt=campo==='v'?short:v=>Math.round(v).toLocaleString('es-CO');
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Clientes que repiten, regresan y nuevos por mes">${[0,.5,1].map(q=>`<line x1="${L}" x2="${W}" y1="${H-B-q*(H-B-10)}" y2="${H-B-q*(H-B-10)}" class="gr"/><text x="${L-6}" y="${H-B-q*(H-B-10)+4}" text-anchor="end">${fmt(top*q)}</text>`).join('')}
   ${d.map((m,i)=>{let y=H-B;const x=L+i*bw;return TIPOS.map(([k,,c])=>{const h=Math.max(m[k][campo],0)/top*(H-B-10);y-=h;return h>0?`<rect x="${x+8}" y="${y}" width="${bw-16}" height="${Math.max(h-2,0)}" rx="3" fill="${c}"/>`:''}).join('')+`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle" ${hay('fm')&&+UI.fm===i?'style="font-weight:700;fill:#17241f"':''}>${MES[i]}${i===d.length-1?'*':''}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-mes="${i}" data-tip="${MES[i]}|${TIPOS.map(([k,t])=>t+': '+m[k].c+' · '+short(m[k].v)).join('|')}"/>`}).join('')}</svg>
   <div class="leg">${TIPOS.map(([,t,c])=>`<span style="background:${c}"></span>${t}`).join(' ')} · * mes en curso, incompleto</div>`;
@@ -881,27 +890,28 @@ document.addEventListener('click',e=>{
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){
-  return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Comisión sobre el cumplimiento del punto: proyecta ${lid.meta?pct(lid.pp):'—'}</small></div><strong>${money(lid.lider)}</strong></div>
+  return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Sobre lo vendido por el punto: lleva ${lid.meta?pct(lid.av):'—'} de la meta</small></div><strong>${money(lid.lider)}</strong></div>
   <details ${UI.as?'':'open'}><summary>Escala del líder</summary>${tiers(M.lider.esc,lid.meta,lid.venta,lid.proy)}</details>`;
 }
 function vEquipo(){
   const s=scope(),ls=lineasVista(s.m),lid=lider(s.m),areas=puntosVista(s.m).filter(p=>!UI.as||ls.some(l=>l.p===p.p));
   const al100=p=>sum(s.m.lineas.filter(l=>l.p===p.p),l=>rate(M.escala[l.p],1)*l.meta)+(lid&&lid.p===p.p?rate(M.lider.esc,1)*p.meta:0);
-  const comp=areas.map(p=>({n:p.p,a:p.com,b:al100(p)})),mx=Math.max(...comp.flatMap(x=>[x.a,x.b]),1),max=Math.max(...ls.map(l=>l.com),1);
-  const cerca=ls.map(l=>{const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.pp&&p);if(!nx||!l.meta||/vacante/i.test(l.n))return null;return {l,t:nx[0],extra:nx[0]*l.meta-l.proy,gana:nx[0]*l.meta*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
-  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Si cada uno cumple el 100%',money(sum(comp,x=>x.b)),UI.as?'Total del área':'Personas y líder')}${kpi('Personas que comisionan',ls.filter(l=>l.com>0).length+' de '+ls.length,'al ritmo actual')}</div>
+  const comp=areas.map(p=>({n:p.p,a:p.com,b:al100(p)})),mx=Math.max(...comp.flatMap(x=>[x.a,x.b]),1),max=Math.max(...ls.map(l=>l.av||0),1);
+  const cerca=ls.map(l=>{const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.av+1e-9&&p);if(!nx||!l.meta||/vacante/i.test(l.n))return null;return {l,t:nx[0],extra:nx[0]*l.meta-l.venta,gana:nx[0]*l.meta*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
+  return `<div class="hero">${kpi('Comisión ganada · '+esc(s.name),money(s.com),'Sobre lo vendido al '+dlabel(M.corte))}${kpi('Si cada uno cumple el 100%',money(sum(comp,x=>x.b)),UI.as?'Total del área':'Personas y líder')}${kpi('Personas que comisionan',ls.filter(l=>l.com>0).length+' de '+ls.length,'con lo vendido hasta hoy')}</div>
   ${personaHTML()}
-  <div class="grid2"><div class="card"><h3>Comisión proyectada por área</h3>${dona(comp.map(x=>({n:x.n,v:x.a,c:colorArea(x.n),f:'ar:'+x.n})),'comisión')}</div>
-  <div class="card"><h3>Proyectada frente a cumplir el 100%</h3>${comp.map(x=>`<div class="par" data-punto="${esc(x.n)}" data-tip="${esc(x.n)}|Proyectada: ${money(x.a)}|Al 100%: ${money(x.b)}"><b>${esc(x.n)}</b><div class="bar"><i style="width:${x.a/mx*100}%;background:#2a78d6"></i></div><em>${short(x.a)}</em><div class="bar"><i style="width:${x.b/mx*100}%;background:#c3cbc8"></i></div><em>${short(x.b)}</em></div>`).join('')}<div class="leg"><span style="background:#2a78d6"></span>Proyectada <span style="background:#c3cbc8"></span>Al 100%</div></div></div>
-  ${areas.map(p=>{const gente=ls.filter(l=>l.p===p.p).sort((a,b)=>b.com-a.com);return `<div class="card area" style="--c:${colorArea(p.p)}"><h3>${esc(p.p)} <span>${money(UI.as?sum(gente,l=>l.com):p.com)}</span></h3>${lid&&lid.p===p.p&&!UI.as?fichaLider(lid):''}${gente.map(l=>`<div class="row" data-com="${esc(l.key)}" data-tip="${esc(l.n)}|Proyecta ${pct(l.pp)}|Comisión ${money(l.com)}|Toque para ver su escala"><span>${esc(l.n)}</span>${bar(l.com/max,[0,'n'])}<em>${money(l.com)}</em></div>`).join('')}</div>`}).join('')}
-  <div class="card"><h3>Quiénes están más cerca de subir de nivel</h3>${cerca.length?`<div class="sc"><table><tr><th>Asesor</th><th>Área</th><th>Proyecta</th><th>Siguiente nivel</th><th>Le falta vender sobre su ritmo</th><th>Comisionaría</th></tr>${cerca.map(x=>`<tr data-line="${esc(x.l.key)}"><td>${esc(x.l.n)}</td><td>${esc(x.l.p)}</td><td>${pct(x.l.pp)}</td><td>${pct(x.t)}</td><td>${money(x.extra)}</td><td><b>${money(x.gana)}</b></td></tr>`).join('')}</table></div>`:'<p>Nadie tiene un nivel superior pendiente.</p>'}</div>`;
+  <div class="grid2"><div class="card"><h3>Comisión ganada por área</h3>${comp.some(x=>x.a>0)?dona(comp.map(x=>({n:x.n,v:x.a,c:colorArea(x.n),f:'ar:'+x.n})),'comisión'):'<p>Todavía nadie llega al cumplimiento mínimo que paga comisión. Abajo está cuánto le falta a cada uno.</p>'}</div>
+  <div class="card"><h3>Ganada frente a cumplir el 100%</h3>${comp.map(x=>`<div class="par" data-punto="${esc(x.n)}" data-tip="${esc(x.n)}|Ganada: ${money(x.a)}|Al 100%: ${money(x.b)}"><b>${esc(x.n)}</b><div class="bar"><i style="width:${x.a/mx*100}%;background:#2a78d6"></i></div><em>${short(x.a)}</em><div class="bar"><i style="width:${x.b/mx*100}%;background:#c3cbc8"></i></div><em>${short(x.b)}</em></div>`).join('')}<div class="leg"><span style="background:#2a78d6"></span>Ganada <span style="background:#c3cbc8"></span>Al 100%</div></div></div>
+  ${areas.map(p=>{const gente=ls.filter(l=>l.p===p.p).sort((a,b)=>b.com-a.com);return `<div class="card area" style="--c:${colorArea(p.p)}"><h3>${esc(p.p)} <span>${money(UI.as?sum(gente,l=>l.com):p.com)}</span></h3>${lid&&lid.p===p.p&&!UI.as?fichaLider(lid):''}${gente.map(l=>{const min=(M.escala[l.p]||[]).find(([,p])=>p),falta=min&&l.meta?min[0]*l.meta-l.venta:0;
+    return `<div class="row com-r" data-com="${esc(l.key)}" data-tip="${esc(l.n)}|Lleva ${l.meta?pct(l.av):'—'}|Comisión ganada ${money(l.com)}|Toque para ver su escala"><span>${esc(l.n)}</span>${bar((l.av||0)/max,[0,l.com>0?'g':'y'],min?min[0]/max:null)}<em><b>${money(l.com)}</b><small>${!l.meta?'Sin meta':!min?'Sin porcentaje':l.com>0?'Lleva '+pct(l.av):'Lleva '+pct(l.av)+' · le faltan '+short(falta)}</small></em></div>`}).join('')}</div>`}).join('')}
+  <div class="card"><h3>Quiénes están más cerca de comisionar o subir de nivel</h3>${cerca.length?`<div class="sc"><table><tr><th>Asesor</th><th>Área</th><th>Lleva</th><th>Siguiente nivel</th><th>Le falta vender</th><th>Comisionaría</th></tr>${cerca.map(x=>`<tr data-line="${esc(x.l.key)}"><td>${esc(x.l.n)}</td><td>${esc(x.l.p)}</td><td>${pct(x.l.av)}</td><td>${pct(x.t)}</td><td>${money(x.extra)}</td><td><b>${money(x.gana)}</b></td></tr>`).join('')}</table></div>`:'<p>Nadie tiene un nivel superior pendiente.</p>'}</div>`;
 }
 function vEscala(){
-  const s=scope(),lid=lider(s.m),next=s.linea&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.pp&&p);
+  const s=scope(),lid=lider(s.m),next=s.linea&&s.meta&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.av+1e-9&&p);
   if(!s.linea)return `<div class="card"><h3>Elija una persona</h3><div class="pills">${lineasVista(s.m).map(l=>`<button data-com="${esc(l.key)}">${esc(l.n)} · ${esc(l.p)}</button>`).join('')}</div></div>
     ${lid&&(!UI.ar||UI.ar===lid.p)?`<div class="card area" style="--c:${colorArea(lid.p)}"><h3>${esc(lid.p)}</h3>${fichaLider(lid)}</div>`:''}`;
-  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Cerrando en '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior')}${kpi('Proyección de cierre',s.meta?pct(s.pp):'—',money(s.proy))}</div>
-  <div class="grid2"><div class="card"><h3>Velocímetro</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.proy,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
+  return `<div class="hero">${kpi('Comisión ganada · '+esc(s.name),money(s.com),'Sobre lo vendido al '+dlabel(M.corte))}${kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Al llegar a '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior')}${kpi('Cumplimiento real',s.meta?pct(s.av):'—',money(s.venta)+(s.meta?' de '+money(s.meta):''))}</div>
+  <div class="grid2"><div class="card"><h3>Velocímetro</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.venta,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
   <div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
 }
 
@@ -983,7 +993,7 @@ function vFiltro(){
 /* ficha rápida de la persona filtrada en comisiones */
 function personaHTML(){
   const s=scope();if(!s.linea)return '';
-  return `<div class="grid2"><div class="card"><h3>${esc(s.name)}</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vende más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.proy,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
+  return `<div class="grid2"><div class="card"><h3>${esc(s.name)}</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vende más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.venta,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
   <div class="card"><h3>Escala de comisión de ${esc(s.linea.n)}</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
 }
 
@@ -1205,10 +1215,11 @@ function pideVisitas(){
 function vVform(){
   const falta=pideVisitas();if(falta)return falta;
   const u=enlaceVisita(),wa='https://wa.me/?text='+encodeURIComponent('Registre aquí cada visita a clientes: '+u);
-  return `<div class="card lect" style="--c:#0f6b52"><h3>Enlace para los asesores externos</h3><p>Este enlace solo sirve para <b>registrar visitas</b>: no muestra ventas, comisiones ni cartera. Envíelo a cada asesor y pídale que lo guarde en la pantalla de inicio del celular.</p>
-  <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a> <a class="boton" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>`;
+  return `<div class="card vlogo"><img src="logo.jpg" alt="Distribuciones Johnson"><p><a class="boton grande" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>
+  <div class="card lect" style="--c:#0f6b52"><h3>Enlace para los asesores externos</h3><p>Este enlace solo sirve para <b>registrar visitas</b>: no muestra ventas, comisiones ni cartera. Envíelo a cada asesor y pídale que lo guarde en la pantalla de inicio del celular.</p>
+  <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></p></div>`;
 }
-const vfila=r=>({id:r[0],fh:String(r[1]),asesor:String(r[2]),cliente:String(r[3]),atiende:r[4],logro:r[5],pend:r[6],obs:r[7],lat:+r[8],lng:+r[9],prec:r[10]});
+const vfila=r=>({id:r[0],fh:String(r[1]),asesor:String(r[2]),cliente:String(r[3]),atiende:r[4],logro:r[5],pend:r[6],obs:r[7],lat:+r[8],lng:+r[9],prec:r[10],acc:String(r[13]??''),res:String(r[14]??''),prox:String(r[15]??'')});
 function vVlista(){
   const falta=pideVisitas();if(falta)return falta;
   const todas=VIS.registros.map(vfila).reverse(),l=todas.filter(x=>!UI.va||x.asesor===UI.va);
@@ -1216,12 +1227,13 @@ function vVlista(){
   const g=new Map();todas.forEach(x=>g.set(x.asesor,(g.get(x.asesor)||0)+1));const top=Math.max(...g.values(),1);
   return `<div class="hero">${kpi('Visitas hoy',l.filter(x=>x.fh.startsWith(hoy)).length,'Registradas en el día')}${kpi('Últimos 7 días',l.filter(x=>x.fh.slice(0,10)>=semana).length,new Set(l.filter(x=>x.fh.slice(0,10)>=semana).map(x=>x.cliente.toLowerCase())).size+' clientes distintos')}${kpi('Total registradas',l.length,UI.va?esc(UI.va):g.size+' asesores')}</div>
   ${todas.length?`<div class="card"><h3>Visitas por asesor <small>(clic para filtrar)</small></h3>${[...g].sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="row hb" data-f="va:${esc(k)}" data-tip="${esc(k)}|${n} visitas"><span>${esc(k)}</span><div class="bar"><i style="width:${n/top*100}%;background:#0f6b52"></i></div><em>${n}</em></div>`).join('')}</div>`:''}
+  ${l.some(x=>x.acc)?(()=>{const con=l.filter(x=>x.acc),c=new Map();con.forEach(x=>x.acc.split(' | ').forEach(a=>c.set(a,(c.get(a)||0)+1)));return `<div class="card"><h3>Acciones realizadas <small>(en ${con.length} visitas con checklist)</small></h3>${[...c].sort((a,b)=>b[1]-a[1]).map(([a,n])=>`<div class="row hb"><span>${esc(a)}</span><div class="bar"><i style="width:${n/con.length*100}%;background:#0f6b52"></i></div><em>${pct(n/con.length)}</em></div>`).join('')}</div>`})():''}
   <div class="card"><h3>Visitas registradas</h3><p><button data-vr>Actualizar</button> <button data-vx>Exportar</button> <a class="boton" href="${esc(VIS.hoja)}" target="_blank" rel="noopener">Abrir en Google Sheets</a></p>
-  ${l.length?`<div class="sc"><table><tr><th>Fecha y hora</th><th>Asesor</th><th>Cliente</th><th>Atendió</th><th>Logro</th><th>Pendientes</th><th>Observación</th><th>Ubicación</th></tr>${l.slice(0,100).map(x=>`<tr><td>${esc(x.fh.slice(0,16))}</td><td>${esc(x.asesor)}</td><td><b>${esc(x.cliente)}</b></td><td>${esc(x.atiende)}</td><td class="nov">${esc(x.logro)}</td><td class="nov">${esc(x.pend)}</td><td class="nov">${esc(x.obs)}</td><td><a href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Ver mapa</a><br><small>±${esc(x.prec)} m</small></td></tr>`).join('')}</table></div>${l.length>100?'<p class="nota">Se muestran las 100 más recientes.</p>':''}`:'<p>Todavía no hay visitas registradas.</p>'}</div>`;
+  ${l.length?`<div class="sc"><table><tr><th>Fecha y hora</th><th>Asesor</th><th>Cliente</th><th>Atendió</th><th>Resultado</th><th>Acciones realizadas</th><th>Próxima visita</th><th>Logro</th><th>Pendientes</th><th>Observación</th><th>Ubicación</th></tr>${l.slice(0,100).map(x=>`<tr><td>${esc(x.fh.slice(0,16))}</td><td>${esc(x.asesor)}</td><td><b>${esc(x.cliente)}</b></td><td>${esc(x.atiende)}</td><td>${esc(x.res)||'—'}</td><td class="nov">${x.acc?x.acc.split(' | ').map(a=>'✓ '+esc(a)).join('<br>'):'—'}</td><td>${esc(x.prox)||'—'}</td><td class="nov">${esc(x.logro)}</td><td class="nov">${esc(x.pend)}</td><td class="nov">${esc(x.obs)}</td><td><a href="https://www.google.com/maps?q=${x.lat},${x.lng}" target="_blank" rel="noopener">Ver mapa</a><br><small>±${esc(x.prec)} m</small></td></tr>`).join('')}</table></div>${l.length>100?'<p class="nota">Se muestran las 100 más recientes.</p>':''}`:'<p>Todavía no hay visitas registradas.</p>'}</div>`;
 }
 document.addEventListener('click',e=>{
   if(e.target.closest('[data-vr]')){visErr='';if(VIS)VIS.t=0;else render(true);cargarVisitas()}
   if(e.target.closest('[data-vc]')){const i=$('#venlace');i.select();navigator.clipboard?.writeText(i.value).catch(()=>document.execCommand('copy'));e.target.textContent='Copiado ✓'}
-  if(e.target.closest('[data-vx]'))csv('visitas.csv',[['Fecha y hora','Asesor','Cliente','Atendió','Logro','Pendientes','Observación','Latitud','Longitud','Precisión (m)'],...VIS.registros.map(vfila).filter(x=>!UI.va||x.asesor===UI.va).map(x=>[x.fh,x.asesor,x.cliente,x.atiende,x.logro,x.pend,x.obs,String(x.lat),String(x.lng),x.prec])]);
+  if(e.target.closest('[data-vx]'))csv('visitas.csv',[['Fecha y hora','Asesor','Cliente','Atendió','Logro','Pendientes','Observación','Latitud','Longitud','Precisión (m)','Resultado','Acciones realizadas','Próxima visita'],...VIS.registros.map(vfila).filter(x=>!UI.va||x.asesor===UI.va).map(x=>[x.fh,x.asesor,x.cliente,x.atiende,x.logro,x.pend,x.obs,String(x.lat),String(x.lng),x.prec,x.res,x.acc,x.prox])]);
 });
 arrancar();

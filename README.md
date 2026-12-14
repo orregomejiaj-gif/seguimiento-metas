@@ -19,8 +19,8 @@ Tablero web que lee los informes de ventas desde una carpeta de Google Drive. **
 2. Suba todos los archivos de esta carpeta al repositorio.
 3. En el repositorio: *Settings → Pages → Deploy from a branch → main*.
 
-## Uso
-Abra la dirección de GitHub Pages y pulse **Conectar Drive**. La página revisa la carpeta cada 60 segundos. La sesión de Google vence más o menos cada hora; pulse **Reconectar Drive**.
+## Uso con conexión automática
+Si `config.js` tiene `servicio` (dirección de un Apps Script publicado como aplicación web), la página se conecta sola al abrir el enlace con clave (`#k=...`) y revisa la carpeta cada 60 segundos.
 
 ## Privacidad
-Cualquiera que tenga acceso de lectura a la carpeta puede ver todos los asesores y clientes. Las notas de gestión y compromisos se guardan solo en el navegador de cada persona.
+Cualquiera que tenga el enlace con la clave puede ver todos los asesores, clientes y comisiones. **No escriba la clave en este repositorio.** Para revocar el acceso, cambie la propiedad `CLAVE` del script. Las notas de gestión y compromisos se guardan solo en el navegador de cada persona.

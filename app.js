@@ -714,17 +714,34 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-print]'))print(
 /* ========== conexión con Google Drive (solo lectura) ========== */
 const DRV='https://www.googleapis.com/drive/v3/files';
 const CFG=()=>({...(window.CONFIG||{}),...store.get('cfg',{})});
+/* conexión automática por el servicio: la clave llega en el enlace (#k=...) y queda en este navegador */
+const claveEnlace=()=>{const m=location.hash.match(/k=([\w-]+)/);if(m){store.set('clave',m[1]);history.replaceState(null,'',location.pathname+location.search)}return store.get('clave','')};
+const SERV=()=>(window.CONFIG||{}).servicio||'';
+let clave='';
+async function pedir(params){
+  const r=await fetch(SERV()+'?'+new URLSearchParams({k:clave,...params}));
+  if(!r.ok)throw new Error('El servicio respondió '+r.status);
+  const d=await r.json();
+  if(d.error){if(d.error==='clave'){store.set('clave','');await copia('clear');clave=''}throw new Error(d.error==='clave'?'El enlace no es válido o fue revocado. Pida el enlace actualizado.':'No encontré el archivo en la carpeta')}
+  return d;
+}
 let token='', tokenClient=null, vistos={}, ciclo=null, leyendo=false;
 const folderId=v=>(String(v||'').match(/folders\/([\w-]+)/)||[,String(v||'').trim()])[1];
 /* copia de los archivos en este navegador, para abrir con datos sin esperar a Google */
 const db=()=>new Promise((ok,no)=>{const r=indexedDB.open('metas',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 async function copia(modo,k,v){try{const d=await db();return await new Promise((ok,no)=>{const st=d.transaction('f',modo==='get'?'readonly':'readwrite').objectStore('f'),r=modo==='get'?st.get(k):modo==='put'?st.put(v,k):st.clear();r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}catch(e){console.warn(e)}}
 const conectado=()=>{$('#open').textContent='Actualizar ahora';$('#salir').hidden=false};
+const aviso=(t,p)=>{$('#empty h3').textContent=t;$('#empty p').textContent=p};
 async function arrancar(){
+  if(SERV()){document.body.classList.add('auto');aviso('Cargando la información…','Se conecta automáticamente. La primera vez puede tardar un minuto.')}
   const s=store.get('tk',null),a=await copia('get','act'),h=await copia('get','his');
   if(a&&await load(new File([a.blob],a.name))){vistos.act=a.ver;$('#salir').hidden=false;if(h&&await loadHist(new File([h.blob],h.name)))vistos.his=h.ver;
-    status(`Datos guardados del ${new Date(a.fecha).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}. Pulse Conectar Drive para actualizar.`)}
-  if(s&&s.exp>Date.now()){token=s.t;conectado();sincronizar()}
+    status(`Datos guardados del ${new Date(a.fecha).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}.${SERV()?'':' Pulse Conectar Drive para actualizar.'}`)}
+  if(SERV()){
+    if((clave=claveEnlace())){status('Conectando…');sincronizar()}
+    else{status('Falta la clave de acceso');aviso('Abra el enlace completo','Para ver la información use el enlace completo que le compartieron.')}
+  }
+  else if(s&&s.exp>Date.now()){token=s.t;conectado();sincronizar()}
 }
 function conectar(silencioso){
   const c=CFG();
@@ -744,17 +761,19 @@ async function api(url){
   return r;
 }
 async function listar(){
+  if(clave)return (await pedir({})).files;
   const q=encodeURIComponent(`'${folderId(CFG().folderId)}' in parents and trashed=false`);
   const r=await api(`${DRV}?q=${q}&orderBy=modifiedTime desc&pageSize=100&fields=files(id,name,mimeType,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`);
   return (await r.json()).files||[];
 }
 async function bajar(f){
+  if(clave)return new File([Uint8Array.from(atob((await pedir({id:f.id})).base64),c=>c.charCodeAt(0))],f.name);
   const hoja=f.mimeType==='application/vnd.google-apps.spreadsheet';
   const url=hoja?`${DRV}/${f.id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`:`${DRV}/${f.id}?alt=media&supportsAllDrives=true`;
   return new File([await (await api(url)).blob()],f.name);
 }
 async function sincronizar(){
-  clearTimeout(ciclo);if(!token||leyendo)return;leyendo=true;
+  clearTimeout(ciclo);if((!token&&!clave)||leyendo)return;leyendo=true;
   try{
     const fs=(await listar()).filter(f=>/\.xls[xm]$/i.test(f.name)||f.mimeType==='application/vnd.google-apps.spreadsheet').sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime));
     const act=fs.find(f=>/seguimiento/i.test(f.name)), his=fs.find(f=>f!==act&&/hist[oó]ric|por_asesor|enero/i.test(f.name));
@@ -762,12 +781,12 @@ async function sincronizar(){
     const ocupado=playing||document.activeElement.matches('#view input,#view select');
     if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');const f=await bajar(act);if(await load(f)){vistos.act=act.id+act.modifiedTime;await copia('put','act',{blob:f,name:f.name,ver:vistos.act,fecha:act.modifiedTime})}}
     if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){const f=await bajar(his);if(await loadHist(f)){vistos.his=his.id+his.modifiedTime;await copia('put','his',{blob:f,name:f.name,ver:vistos.his})}}
-    if(M&&!ocupado)status(`Drive conectado · datos del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
-  }catch(e){console.error(e);status(e.message,true)}
-  finally{leyendo=false;if(token)ciclo=setTimeout(sincronizar,60000)}
+    if(M&&!ocupado)status(`${clave?'Conectado':'Drive conectado'} · datos del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
+  }catch(e){console.error(e);status(e.message,true);if(SERV()&&!M)aviso('No fue posible cargar la información',e.message)}
+  finally{leyendo=false;if(token||clave)ciclo=setTimeout(sincronizar,60000)}
 }
-$('#open').onclick=$('#open2').onclick=()=>token?sincronizar():conectar(false);
-$('#salir').onclick=async()=>{const t=token;token='';clearTimeout(ciclo);store.set('tk',null);await copia('clear');if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};
+$('#open').onclick=$('#open2').onclick=()=>token||clave?sincronizar():conectar(false);
+$('#salir').onclick=async()=>{const t=token;token='';clave='';store.set('clave','');clearTimeout(ciclo);store.set('tk',null);await copia('clear');if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};
 $('#ajustes').onclick=()=>{const c=CFG();$('#c_id').value=c.clientId||'';$('#c_folder').value=c.folderId||'';$('#cfg').showModal()};
 $('#c_ok').onclick=()=>{store.set('cfg',{clientId:$('#c_id').value.trim(),folderId:folderId($('#c_folder').value)});vistos={};$('#cfg').close();status('Datos guardados. Pulse Conectar Drive.')};
 $('#c_no').onclick=()=>$('#cfg').close();

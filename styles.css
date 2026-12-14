@@ -69,3 +69,8 @@ circle[data-cli]{cursor:pointer}circle[data-cli]:hover{stroke:#17241f;stroke-wid
 .lider{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#eef4fc;border-radius:10px;padding:10px 14px;margin-bottom:8px}.lider small{display:block;color:var(--mut)}.lider strong{font-size:22px}details{margin-bottom:10px}summary{cursor:pointer;color:var(--acc);font-weight:600;margin-bottom:6px}
 @media(max-width:700px){.two{grid-template-columns:1fr}.row.mk{grid-template-columns:110px 1fr 60px}}
 nav.sub button{font-size:13px;padding:8px 9px}
+/* v5 */
+.chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:13px;color:var(--mut)}.chips button{border-radius:20px;background:#e3efff;border-color:#2a78d6;color:#104281;padding:4px 12px}.chips button i{font-style:normal;margin-left:4px;font-weight:700}.chips button.todo{background:var(--ink);border-color:var(--ink);color:#fff}
+[data-f],[data-punto],[data-line],[data-day],[data-est],[data-mes]{cursor:pointer}
+path[data-f]:hover,rect[data-punto]:hover{opacity:.75}li[data-f]:hover,.mm[data-punto]:hover,tr[data-f]:hover,tr[data-mes]:hover,tr[data-line]:hover,td[data-line]:hover{background:#eef4fc}.leg em{font-style:normal;cursor:pointer}.leg em:hover{text-decoration:underline}
+#tip small{display:block;margin-top:4px;opacity:.7}

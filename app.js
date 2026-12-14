@@ -890,8 +890,7 @@ document.addEventListener('click',e=>{
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){
-  return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Sobre lo vendido por el punto: lleva ${lid.meta?pct(lid.av):'—'} de la meta</small></div><strong>${money(lid.lider)}</strong></div>
-  <details ${UI.as?'':'open'}><summary>Escala del líder</summary>${tiers(M.lider.esc,lid.meta,lid.venta,lid.proy)}</details>`;
+  return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Sobre lo vendido por el punto: lleva ${lid.meta?pct(lid.av):'—'} de la meta</small></div><strong>${money(lid.lider)}</strong></div>`;
 }
 function vEquipo(){
   const s=scope(),ls=lineasVista(s.m),lid=lider(s.m),areas=puntosVista(s.m).filter(p=>!UI.as||ls.some(l=>l.p===p.p));

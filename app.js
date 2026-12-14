@@ -10,7 +10,7 @@ const num=v=>typeof v==='number'&&isFinite(v)?v:0;
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
 let M=null;
-const UI={tab:'alertas',sev:0,cat:'',dsel:0,sinSub:false,fp:'',estado:'',q:{punto:'',vend:'',texto:'',desde:'',hasta:'',grupo:'cliente'},sim:store.get('sim',{}),sel:null,day:null,ar:'',as:'',per:'mes',extra:0};
+const UI={tab:'vamos',sev:0,cat:'',dsel:0,sinSub:false,fp:'',estado:'',q:{punto:'',vend:'',texto:'',desde:'',hasta:'',grupo:'cliente'},sim:store.get('sim',{}),sel:null,day:null,ar:'',as:'',per:'mes',extra:0};
 
 /* ---------- lectura del Excel ---------- */
 function parse(buf){
@@ -142,30 +142,12 @@ function periodo(s){
   return `<div class="card"><h3>Desempeño del período <span class="seg">${[['dia','Día'],['semana','Semana'],['mes','Mes a la fecha']].map(([k,t])=>`<button data-per="${k}" class="${UI.per===k?'on':''}">${t}</button>`).join(' ')}</span></h3>
   <p>${dlabel(ini)} a ${dlabel(M.corte)}: vendido <b>${money(v)}</b>${s.meta?` de <b>${money(mt)}</b> que tocaba (${mt?pct(v/mt):'—'}). ${v>=mt?'Por encima en '+money(v-mt):'Faltan '+money(mt-v)}.`:' (sin meta).'}</p>${s.meta?bar(mt?v/mt:0,[0,v>=mt*M.verde?'g':v>=mt*M.amarillo?'y':'r']):''}</div>`;
 }
-function vTablero(){
-  const s=scope(),gap=s.venta-s.esp;
-  return `<h3>${esc(s.name)}</h3><div class="hero">
-  ${kpi('Cómo voy',money(s.venta),s.meta?pct(s.av)+' de la meta '+money(s.meta):'Sin meta asignada')}
-  ${kpi('Cómo debería ir a '+dlabel(M.corte),s.meta?money(s.esp):'—',s.meta?(gap>=0?'▲ Adelante '+money(gap):'▼ Atrás '+money(-gap)):'')}
-  ${kpi('Cómo cierro al ritmo actual',money(s.proy),s.meta?(s.proy>=s.meta?'▲ Sobra '+money(s.proy-s.meta):'▼ Faltarían '+money(s.meta-s.proy)):'')}</div>
-  <div class="kpis">${kpi('Necesito vender por día',s.meta?money(s.dia):'—',M.rest+' días hábiles restantes')}${kpi('Ritmo actual por día',money(M.trans?s.venta/M.trans:0),s.meta&&M.trans&&s.venta?'Debe subir '+pct(Math.max(s.dia/(s.venta/M.trans)-1,0)):'')}${kpi('Clientes atendidos',new Set(s.rows.map(r=>r.t)).size,new Set(s.rows.map(r=>r.doc)).size+' documentos')}</div>
-  <div class="card"><h3>Línea de tiempo del mes <small>(clic en un día para ver cómo íbamos)</small></h3>${timeline(s)}</div>
-  <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>Velocímetro de cumplimiento</h3>${gauge(s)}</div></div>
-  ${periodo(s)}
-  ${!UI.ar&&!UI.as?`<label class="chk"><input type="checkbox" id="sinSub" ${UI.sinSub?'checked':''}> Excluir del total los puntos sin meta</label>${alerts(s.m)}`:''}`;
-}
 const rank=(items,attr)=>{const max=Math.max(...items.map(x=>x.pp||0),1.2);return items.sort((a,b)=>(b.pp||0)-(a.pp||0)).map(x=>`<div class="row" ${attr(x)} data-tip="${esc(x.n||x.p)}|Vamos: ${money(x.venta)}|Deberíamos ir: ${money(x.esp)}|Proyección: ${money(x.proy)}"><span>${esc(x.n||x.p)}</span>${bar((x.pp||0)/max,x.est,1/max)}<em>${x.meta?pct(x.pp):'Sin meta'} ${badge(x.est).replace(/ (En meta|En riesgo|Crítico|Sin meta)</,'<')}</em></div>`).join('')};
 function calor(lines){
   const ds=M.days.filter(d=>d.f<=M.corte&&d.w>0);
   const color=q=>{const stops=['#d03b3b','#ec9a9a','#f0efec','#86b6ef','#2a78d6'];return stops[q<.4?0:q<.85?1:q<1.15?2:q<1.6?3:4]};
   return `<div class="sc"><table class="heat"><tr><th>Asesor</th>${ds.map(d=>`<th>${dlabel(d.f).slice(0,2)}</th>`).join('')}</tr>${lines.filter(l=>l.meta).map(l=>`<tr><td>${esc(l.n)}</td>${ds.map(d=>{const v=sum(M.rows.filter(r=>r.f===d.f&&r.k===l.key),r=>r.n),md=l.meta*d.w/M.total;return `<td><i style="background:${color(v/md)}" data-day="${d.f}" data-tip="${esc(l.n)} · ${dlabel(d.f)}|Venta: ${money(v)}|Meta del día: ${money(md)}|${pct(v/md)}"></i></td>`}).join('')}</tr>`).join('')}</table></div>
   <div class="leg"><span style="background:#d03b3b"></span>menos de 40% <span style="background:#ec9a9a"></span>40–85% <span style="background:#f0efec"></span>cerca de la meta <span style="background:#86b6ef"></span>115–160% <span style="background:#2a78d6"></span>más de 160%</div>`;
-}
-function vComparar(){
-  const m=model(),ls=m.lineas.filter(l=>!UI.ar||l.p===UI.ar);
-  return `<div class="grid2"><div class="card"><h3>Ranking por área <small>(proyección vs. meta)</small></h3>${rank([...m.puntos],p=>`data-punto="${esc(p.p)}"`)}</div>
-  <div class="card"><h3>Ranking por asesor</h3>${rank(ls.map(l=>({...l})),l=>`data-line="${esc(l.key)}"`)}</div></div>
-  <div class="card"><h3>Mapa diario: quién cumplió cada día</h3>${calor(ls)}</div>`;
 }
 /* comisiones */
 function extraHTML(){
@@ -180,27 +162,6 @@ function tiers(esc_,meta,venta,proy){
   return `<div class="sc"><table class="tiers"><tr><th>Si cierro en</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>Ganaría</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel que proyecto':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p)}</b></td></tr>`}).join('')}</table></div>`;
 }
 const lider=m=>m.puntos.find(p=>M.lider&&p.p===M.lider.punto);
-function vEquipo(){
-  const s=scope(),ls=s.m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as)),lid=lider(s.m);
-  const filas=ls.map(l=>({l,n:l.n,p:l.p,key:l.key,c:l.com}));
-  if(lid&&!UI.as&&(!UI.ar||UI.ar===lid.p))filas.push({n:'Líder de '+lid.p,p:lid.p,c:lid.lider});
-  filas.sort((a,b)=>b.c-a.c);const max=Math.max(...filas.map(f=>f.c),1);
-  const cerca=ls.map(l=>{const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.pp&&p);if(!nx||!l.meta||/vacante/i.test(l.n))return null;return {l,t:nx[0],extra:nx[0]*l.meta-l.proy,gana:nx[0]*l.meta*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
-  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Personas que comisionan',filas.filter(f=>f.c>0).length+' de '+filas.length,'al ritmo actual')}</div>
-  <div class="card"><h3>Comisión proyectada por persona <small>(clic para ver su escala)</small></h3>${filas.map(f=>`<div class="row" ${f.key?`data-com="${esc(f.key)}"`:''}><span>${esc(f.n)} <small>${esc(f.p)}</small></span>${bar(f.c/max,[0,'n'])}<em>${money(f.c)}</em></div>`).join('')}</div>
-  <div class="card"><h3>Quiénes están más cerca de subir de nivel</h3>${cerca.length?`<div class="sc"><table><tr><th>Asesor</th><th>Área</th><th>Proyecta</th><th>Siguiente nivel</th><th>Le falta vender sobre su ritmo</th><th>Comisionaría</th></tr>${cerca.map(x=>`<tr><td>${esc(x.l.n)}</td><td>${esc(x.l.p)}</td><td>${pct(x.l.pp)}</td><td>${pct(x.t)}</td><td>${money(x.extra)}</td><td><b>${money(x.gana)}</b></td></tr>`).join('')}</table></div>`:'<p>Nadie tiene un nivel superior pendiente.</p>'}</div>`;
-}
-function vEscala(){
-  const s=scope(),next=s.linea&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.pp&&p);
-  if(!s.linea)return '<div class="card"><h3>Elija un asesor</h3><p>Use el selector “Asesor” de arriba para ver su escala y simular su comisión.</p></div>';
-  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Cerrando en '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior')}</div>
-  <div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>
-  <div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.proy,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div>`;
-}
-function vLider(){
-  const lid=lider(model());
-  return lid?`<div class="hero">${kpi('Comisión del líder de '+esc(lid.p),money(lid.lider),'Con corte '+dlabel(M.corte))}${kpi('Proyección del área',short(lid.proy),lid.meta?pct(lid.proy/lid.meta)+' de '+short(lid.meta):'Sin meta')}</div><div class="card"><h3>Escala del líder</h3>${tiers(M.lider.esc,lid.meta,lid.venta,lid.proy)}</div>`:'<div class="card">El Excel no tiene escala de líder definida.</div>';
-}
 function vAsesores(){
   const m=model();
   const ls=m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as)&&(!UI.estado||l.est[0]===UI.estado)).sort((a,b)=>(a.pp||0)-(b.pp||0));
@@ -277,11 +238,11 @@ function render(keep){
   if(!keep)filtros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,tablero:vTablero,comparar:vComparar,cequipo:vEquipo,cescala:vEscala,clider:vLider,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,cequipo:vEquipo,cescala:vEscala,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[UI.tab]();
 }
-const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{alertas:'Alertas',tablero:'Tablero',diario:'Día a día',comparar:'Comparar',asesores:'Asesores',informe:'Informe gráfico',consultas:'Consultas',metas:'Simular metas'}],
-  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'Resumen de cartera',cbuscar:'Buscar y analizar',ccontacto:'A quién contactar',cventas:'Ventas por mes'}],
-  comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'Equipo',cescala:'Escala y simulador',clider:'Líder'}]};
+const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
+  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Lectura de cartera',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes'}],
+  comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador'}]};
 const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
 function ir(tab){if(tab===UI.tab)return;stop();UI.tab=tab;UI.cq=UI.ce=UI.cm=UI.cf=UI.cs=UI.cli='';UI.cmm='si';UI.csin=false;UI.cp=0;UI.sel=null;UI.estado='';
@@ -426,11 +387,11 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-punto],[data-line],[data-day],[data-per],[data-sel],[data-close],#csvq,#csvm,#reset,#play,#clear');if(!t)return;
   if(t.id==='play'){play();return}
   if(t.id==='clear'){stop();UI.ar=UI.as=UI.estado='';UI.day=null;UI.sel=null;render();return}
-  if(t.dataset.line){const l=M.lineas.find(x=>x.key===t.dataset.line);UI.ar=l.p;UI.as=l.key;ir('tablero');UI.ar=l.p;UI.as=l.key;render();scrollTo(0,0);return}
+  if(t.dataset.line){const l=M.lineas.find(x=>x.key===t.dataset.line);UI.ar=l.p;UI.as=l.key;ir('vamos');UI.ar=l.p;UI.as=l.key;render();scrollTo(0,0);return}
   if(t.dataset.day){stop();UI.day=+t.dataset.day;render();return}
   if(t.dataset.per){UI.per=t.dataset.per;render();return}
   if(t.dataset.tab){ir(t.dataset.tab);render()}
-  else if(t.dataset.punto){UI.ar=t.dataset.punto;UI.as='';ir('tablero');render();scrollTo(0,0)}
+  else if(t.dataset.punto){UI.ar=t.dataset.punto;UI.as='';ir('vamos');render();scrollTo(0,0)}
   else if(t.dataset.sel){e.preventDefault();UI.sel=t.dataset.sel;render();scrollTo(0,0)}
   else if(t.hasAttribute('data-close')){UI.sel=null;render()}
   else if(t.id==='reset'){UI.sim={};store.set('sim',{});render()}
@@ -611,51 +572,15 @@ function analisisCartera(a){
 const sinHist='<div class="card" style="text-align:center"><h3>Cargue el histórico de ventas</h3><p>Ponga en la carpeta de Drive el archivo de enero a noviembre (nombre con “historico” o “por_asesor”).</p><button data-hist>Seleccionar histórico</button></div>';
 const fuente=()=>`<p class="nota">Histórico hasta ${dlabel(Math.max(...HS.rows.map(r=>r[1])))} + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final. <button data-hist>Cambiar histórico</button></p>`;
 const o=(v,t,s)=>`<option value="${v}" ${String(s??'')===String(v)?'selected':''}>${t}</option>`;
-const tarjetas=a=>`<div class="sevs six">${CEST.map(([e,c])=>{const x=a.filter(y=>y.est===e);return `<button class="sv ${c} ${UI.ce===e?'on':''}" data-ce="${e}"><b>${x.length}</b>${e}<small>${short(sum(x,y=>y.prom))} / mes</small></button>`}).join('')}</div>`;
-const selEstado=vacio=>`<select data-cf="ce">${o('',vacio,UI.ce)}${CEST.map(([e])=>o(e,e,UI.ce)).join('')}</select>`;
 const buscador=()=>`<input type="search" id="cq" placeholder="Nombre, NIT o vendedor" value="${esc(UI.cq||'')}">`;
-function vCartera(){
-  if(!HS)return sinHist;
-  const a=enAlcance(),sv=riesgo(a).concat(a.filter(c=>c.est==='Perdido')).filter(c=>c.sinVend);
-  return `${fuente()}${tarjetas(a)}
-  ${sv.length?`<div class="card warn"><b>${sv.length} clientes en riesgo o perdidos fueron atendidos por alguien que no registra ventas este mes</b> (${short(sum(sv,c=>c.prom))} de compra mensual). <button data-csin>Ver y reasignar</button></div>`:''}
-  ${analisisCartera(a)}`;
-}
-function vBuscar(){
-  if(!HS)return sinHist;
-  const sel=UI.cli&&clientes().find(c=>c.k===UI.cli);
-  if(sel)return `<p><button data-cli="">‹ Volver a la lista</button></p>${fichaCliente(sel)}`;
-  return `${fuente()}<div class="card"><h3>Buscar y filtrar clientes</h3><div class="filters">${buscador()}${selEstado('Todos los estados')}
-  <select data-cf="cmm">${o('si','Compraron en',UI.cmm||'si')}${o('no','NO compraron en',UI.cmm)}</select>
-  <select data-cf="cm">${o('','cualquier mes',UI.cm)}${[...Array(nmes()).keys()].map(i=>o(i,MES[i],UI.cm)).join('')}</select>
-  <select data-cf="cf">${o('','Cualquier frecuencia',UI.cf)}${Object.entries(FREQ).map(([k,x])=>o(k,x[0],UI.cf)).join('')}</select>
-  <select data-cf="cv">${Object.entries(METRICA).map(([k,x])=>o(k,x[0],UI.cv||'n')).join('')}</select>
-  <button data-clim>Limpiar</button><button data-csv>Exportar lista</button></div><small>Toque un cliente para ver su ficha completa. Toque un encabezado para ordenar.</small><div id="ctab">${filasClientes()}</div></div>`;
-}
-function vContacto(){
-  if(!HS)return sinHist;
-  const sel=UI.cli&&clientes().find(c=>c.k===UI.cli);
-  if(sel)return `<p><button data-cli="">‹ Volver a la lista</button></p>${fichaCliente(sel)}`;
-  const cl=seguimientoClientes(scope());
-  return `<div class="card"><h3>A quién contactar <small>(en riesgo, comprando menos o perdidos)</small></h3><div class="filters">${buscador()}${selEstado('Todos los que hay que recuperar')}
-  <button data-csin>${UI.csin?'Ver todos':'Solo sin vendedor activo'}</button><button data-clim>Limpiar</button><button data-csv>Exportar lista</button></div><div id="ctab">${filasClientes()}</div></div>
-  <div class="card"><h3>Compraron este mes y llevan más de 3 días hábiles sin volver</h3>${cl.length?`<div class="sc"><table><tr><th>Cliente</th><th>Compró en el mes</th><th>Última compra</th><th>Lo atendió</th></tr>${cl.map(c=>`<tr><td>${esc(c.k)}</td><td>${money(c.n)}</td><td>${dlabel(c.u)}</td><td>${esc(c.v)}</td></tr>`).join('')}</table></div>`:'<p>No hay clientes en esta condición.</p>'}</div>`;
-}
-function vVentas(){
-  if(!HS)return sinHist;
-  const data=porMes();
-  return `${fuente()}<div class="grid2">${barrasMes(data,'n','Venta por mes')}${barrasMes(data,'dia','Venta por día hábil (comparación justa)')}</div>
-  <div class="card"><h3>Venta por día hábil, por área <small>(según el área actual de cada vendedor; no incluye vendedores sin ventas este mes)</small></h3>${mensualAreas()}</div>`;
-}
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-hist],[data-ce],[data-cli],[data-csin],[data-csv],[data-cs],[data-cp],[data-clim]');if(!t)return;
+  const t=e.target.closest('[data-hist],[data-cli],[data-csin],[data-csv],[data-cs],[data-cp],[data-clim]');if(!t)return;
   if(t.hasAttribute('data-hist'))$('#hfile').click();
-  else if(t.hasAttribute('data-ce')){ir('cbuscar');UI.ce=t.dataset.ce;render()}
   else if(t.hasAttribute('data-csin')){if(UI.tab==='ccontacto')UI.csin=!UI.csin;else{ir('ccontacto');UI.csin=true}UI.cp=0;render()}
   else if(t.hasAttribute('data-cs')){e.preventDefault();UI.cs=t.dataset.cs;UI.cp=0;$('#ctab').innerHTML=filasClientes()}
   else if(t.hasAttribute('data-cp')){UI.cp=+t.dataset.cp;$('#ctab').innerHTML=filasClientes()}
   else if(t.hasAttribute('data-clim')){UI.cq=UI.ce=UI.cm=UI.cf='';UI.cmm='si';UI.csin=false;UI.cp=0;render(true)}
-  else if(t.hasAttribute('data-cli')){e.preventDefault();UI.cli=t.dataset.cli;render(true);scrollTo(0,0)}
+  else if(t.hasAttribute('data-cli')){e.preventDefault();const k=t.dataset.cli;if(UI.tab!=='cbuscar'&&UI.tab!=='ccontacto')ir('cbuscar');UI.cli=k;render(true);scrollTo(0,0)}
   else{const g=gestion(),ms=[...Array(nmes()).keys()];csv('clientes.csv',[['Cliente','Estado','Total año','Compras','Meses con compra','Ticket promedio',...ms.map(i=>'Valor '+MES[i]),...ms.map(i=>'Compras '+MES[i]),'Última compra','Días sin comprar','Compra cada (días)','Lo atendió','Área actual','Gestión','Nota'],...tablaClientes().map(c=>[c.t,c.est,Math.round(c.total),c.nc,c.activos,Math.round(c.ticket),...c.mm.map(x=>Math.round(x.n)),...c.mm.map(x=>x.c),dlabel(c.ult),c.rec,c.ciclo?Math.round(c.ciclo):'',c.v,c.area,g[c.k]?.e||'Pendiente',g[c.k]?.n||''])])}
 });
 document.addEventListener('change',e=>{const k=e.target.dataset.cf;if(k){UI[k]=e.target.value;UI.cp=0;render(true)}});
@@ -668,11 +593,11 @@ $('#hfile').onchange=e=>{const f=e.target.files[0];if(f)loadHist(f);e.target.val
 const PAL=['#2a78d6','#008300','#e87ba4','#eda100','#1baf7a','#eb6834'];
 const colorArea=a=>PAL[M.puntos.findIndex(p=>p.p===a)]||'#8a8f98';
 const corto=(t,n=34)=>{t=String(t).replace(/^\S+\s/,'');return t.length>n?t.slice(0,n-1)+'…':t};
-function dona(items){
+function dona(items,centro='venta'){
   const tot=sum(items,i=>Math.max(i.v,0));if(!tot)return '<p>Sin ventas.</p>';
   let a=-Math.PI/2;const R=90,r=56,C=100,P=(q,rad)=>(C+rad*Math.cos(q)).toFixed(2)+' '+(C+rad*Math.sin(q)).toFixed(2);
   const arcs=items.filter(i=>i.v>0).map(i=>{const b=a+Math.min(i.v/tot,.9999)*Math.PI*2,big=b-a>Math.PI?1:0,d=`M${P(a,R)}A${R} ${R} 0 ${big} 1 ${P(b,R)}L${P(b,r)}A${r} ${r} 0 ${big} 0 ${P(a,r)}Z`;a=b;return `<path d="${d}" fill="${i.c}" stroke="#fff" stroke-width="2" data-tip="${esc(i.n)}|${money(i.v)}|${pct(i.v/tot)}"/>`}).join('');
-  return `<div class="dona"><svg viewBox="0 0 200 200" role="img" aria-label="Participación de la venta">${arcs}<text x="100" y="98" text-anchor="middle" style="font-size:18px;font-weight:700;fill:#17241f">${short(tot)}</text><text x="100" y="116" text-anchor="middle">venta</text></svg>
+  return `<div class="dona"><svg viewBox="0 0 200 200" role="img" aria-label="Participación de la venta">${arcs}<text x="100" y="98" text-anchor="middle" style="font-size:18px;font-weight:700;fill:#17241f">${short(tot)}</text><text x="100" y="116" text-anchor="middle">${centro}</text></svg>
   <ul>${items.filter(i=>i.v>0).map(i=>`<li><s style="background:${i.c}"></s>${esc(i.n)} <b>${pct(i.v/tot)}</b></li>`).join('')}</ul></div>`;
 }
 function agrupadas(ps){
@@ -710,6 +635,219 @@ function vInforme(){
   <div class="grid2"><div class="card"><h3>10 productos que más venden</h3>${barrasH(group(rows.filter(r=>!isSvc(r.d)),r=>r.d).slice(0,10))}</div><div class="card"><h3>10 clientes que más compran</h3>${barrasH(group(rows,r=>r.t).slice(0,10),'#104281')}</div></div>`;
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-print]'))print()});
+
+/* ========== seguimiento del mes: cómo vamos · cómo deberíamos ir · proyección · brechas ========== */
+const lineasVista=m=>m.lineas.filter(l=>(!UI.ar||l.p===UI.ar)&&(!UI.as||l.key===UI.as));
+const puntosVista=m=>m.puntos.filter(p=>!UI.ar||p.p===UI.ar);
+/* barras con marcas: venta real, dónde debería ir (línea negra) y meta (línea punteada) */
+function marcas(items,val='venta',ref='esp',refTxt='Debería ir'){
+  const top=Math.max(...items.map(x=>Math.max(x[val],x.meta)),1)*1.04;
+  return items.map(x=>{const ok=x[val]>=x[ref]*M.verde?'g':x[val]>=x[ref]*M.amarillo?'y':'r',nom=x.n||x.p;
+    return `<div class="row mk" ${x.key?`data-line="${esc(x.key)}"`:`data-punto="${esc(x.p)}"`} data-tip="${esc(nom)}|${val==='proy'?'Proyección':'Vamos'}: ${money(x[val])}|${refTxt}: ${money(x[ref])}|Meta: ${money(x.meta)}"><span>${esc(nom)}</span><div class="bar"><i class="${x.meta?ok:'n'}" style="width:${Math.max(x[val],0)/top*100}%"></i>${x.meta?`<u style="left:${x[ref]/top*100}%"></u>${ref!=='meta'?`<u class="m" style="left:${x.meta/top*100}%"></u>`:''}`:''}</div><em>${x.meta?(x[ref]?pct(x[val]/x[ref]):'—'):'Sin meta'}</em></div>`}).join('');
+}
+function lineasSVG(series,labels,alto=260){
+  const W=900,H=alto,L=64,B=24,top=Math.max(...series.flatMap(s=>s.v.filter(x=>x!=null)),1)*1.08,n=labels.length,X=i=>L+i*(W-L-12)/Math.max(n-1,1),Y=v=>H-B-v/top*(H-B-10);
+  const step=(W-L-12)/Math.max(n-1,1);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.map(s=>s.n).join(' y ')}">${[0,.25,.5,.75,1].map(q=>`<line x1="${L}" x2="${W-12}" y1="${Y(top*q)}" y2="${Y(top*q)}" class="gr"/><text x="${L-6}" y="${Y(top*q)+4}" text-anchor="end">${short(top*q)}</text>`).join('')}
+  ${labels.map((l,i)=>i%Math.ceil(n/8)?'':`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${l}</text>`).join('')}
+  ${series.map(s=>`<path d="${s.v.map((v,i)=>v==null?'':(i&&s.v[i-1]!=null?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join('')}" fill="none" stroke="${s.c}" stroke-width="2.5" ${s.d?'stroke-dasharray="6 5"':''}/>`).join('')}
+  ${labels.map((l,i)=>`<rect class="hit" x="${X(i)-step/2}" y="0" width="${step}" height="${H-B}" data-tip="${l}|${series.filter(s=>s.v[i]!=null).map(s=>s.n+': '+money(s.v[i])).join('|')}"/>`).join('')}</svg>
+  <div class="leg">${series.map(s=>`<span style="background:${s.c}"></span>${s.n}`).join(' ')}</div>`;
+}
+function diferencia(s){
+  const D=serie(s).filter(d=>d.past),v=D.map(d=>d.av-d.ae),max=Math.max(...v.map(Math.abs),1),W=900,H=220,L=64,mid=100,bw=(W-L-8)/Math.max(D.length,1),h=x=>Math.abs(x)/max*86;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Adelanto o atraso acumulado por día"><line x1="${L}" x2="${W-8}" y1="${mid}" y2="${mid}" stroke="#8a8f98"/><text x="${L-6}" y="${mid+4}" text-anchor="end">$0</text><text x="${L-6}" y="18" text-anchor="end">${short(max)}</text><text x="${L-6}" y="${mid+90}" text-anchor="end">-${short(max)}</text>
+  ${D.map((d,i)=>`<rect x="${L+i*bw+3}" y="${v[i]>=0?mid-h(v[i]):mid}" width="${bw-6}" height="${h(v[i])}" rx="3" fill="${v[i]>=0?'#2a78d6':'#d03b3b'}"/><text x="${L+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${dlabel(d.f).slice(0,2)}</text><rect class="hit" x="${L+i*bw}" y="0" width="${bw}" height="${H-18}" data-day="${d.f}" data-tip="${dlabel(d.f)}|${v[i]>=0?'Adelante':'Atrás'} ${money(Math.abs(v[i]))}|Acumulado real: ${money(d.av)}|Esperado: ${money(d.ae)}"/>`).join('')}</svg><div class="leg"><span style="background:#2a78d6"></span>Por encima de lo esperado <span style="background:#d03b3b"></span>Por debajo</div>`;
+}
+const excluir=s=>!UI.ar&&!UI.as?`<label class="chk"><input type="checkbox" id="sinSub" ${UI.sinSub?'checked':''}> Excluir del total los puntos sin meta</label>${alerts(s.m)}`:'';
+function vVamos(){
+  const s=scope(),ls=lineasVista(s.m),ps=puntosVista(s.m),gap=s.venta-s.esp,rows=s.rows;
+  const part=!UI.ar&&!UI.as?ps.map(p=>({n:p.p,v:p.venta,c:colorArea(p.p)})):group(rows,r=>r.v).slice(0,6).map((x,i)=>({n:corto(x.k,28)||x.k,v:x.n,c:PAL[i]}));
+  return `<h3>Cómo vamos · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3><div class="hero">
+  ${kpi('Vendido',money(s.venta),s.meta?'Meta del mes '+money(s.meta):'Sin meta asignada')}
+  ${kpi('Avance de la meta',s.meta?pct(s.av):'—',s.meta?(gap>=0?'▲ Adelante ':'▼ Atrás ')+money(Math.abs(gap))+' frente a lo esperado':'')}
+  ${kpi('Clientes atendidos',new Set(rows.map(r=>r.t)).size.toLocaleString('es-CO'),new Set(rows.map(r=>r.doc)).size.toLocaleString('es-CO')+' documentos')}</div>
+  <div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card clic" data-punto="${esc(p.p)}"><h3>${esc(p.p)}</h3>${gauge(p)}</div>`).join('')}</div>
+  <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>${!UI.ar&&!UI.as?'Participación por área':'Participación por vendedor'}</h3>${dona(part)}</div></div>
+  <div class="card"><h3>Avance por asesor <small>(línea negra: dónde debería ir · punteada: meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.venta-a.venta))}</div>
+  <div class="grid2"><div class="card"><h3>10 productos que más venden</h3>${barrasH(group(rows,r=>r.d).slice(0,10))}</div><div class="card"><h3>10 clientes del mes</h3>${barrasH(group(rows,r=>r.t).slice(0,10),'#1baf7a')}</div></div>
+  ${periodo(s)}${excluir(s)}`;
+}
+function vDeber(){
+  const s=scope(),D=serie(s),gap=s.venta-s.esp,ls=lineasVista(s.m).filter(l=>l.meta),cum=ls.filter(l=>l.venta>=l.esp).length;
+  return `<h3>Cómo deberíamos ir · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3><div class="hero">
+  ${kpi('Deberíamos llevar',money(s.esp),pct(M.trans/M.total)+' del mes transcurrido ('+M.trans+' de '+M.total+' días hábiles)')}
+  ${kpi('Llevamos',money(s.venta),s.esp?pct(s.venta/s.esp)+' de lo esperado':'—')}
+  ${kpi(gap>=0?'Vamos adelante':'Vamos atrás',money(Math.abs(gap)),cum+' de '+ls.length+' asesores al día','' + (gap>=0?'g':'r'))}</div>
+  <div class="card"><h3>Real frente a lo esperado, acumulado</h3>${lineasSVG([{n:'Real',c:'#2a78d6',v:D.map(d=>d.av)},{n:'Esperado',c:'#8a9a94',v:D.map(d=>d.ae),d:1}],D.map(d=>dlabel(d.f)))}</div>
+  <div class="card"><h3>Adelanto o atraso acumulado <small>(clic en un día para ver cómo íbamos)</small></h3>${diferencia(s)}</div>
+  <div class="grid2"><div class="card"><h3>Por área</h3>${marcas(puntosVista(s.m).map(p=>({...p})))}</div><div class="card"><h3>Por asesor, de más atrasado a más adelantado</h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>a.venta/a.esp-b.venta/b.esp))}</div></div>
+  <div class="card"><h3>Mapa diario: quién cumplió cada día</h3>${calor(ls)}</div>`;
+}
+function vProy(){
+  const s=scope(),ult=workdays().slice(-5),w5=sum(ult,d=>d.w),r5=w5?sum(s.rows.filter(r=>ult.some(d=>d.f===r.f)),r=>r.n)/w5:0;
+  const esc3=[['Al ritmo promedio del mes',s.proy],['Al ritmo de los últimos 5 días',s.venta+r5*M.rest],['Si subimos 15% el ritmo del mes',s.venta+(M.trans?s.venta/M.trans:0)*1.15*M.rest]];
+  const top=Math.max(s.meta,...esc3.map(e=>e[1]),1)*1.05,ls=lineasVista(s.m).filter(l=>l.meta),en=ls.filter(l=>l.proy>=l.meta).length;
+  return `<h3>Proyección de cierre · ${esc(s.name)}</h3><div class="hero">
+  ${kpi('Cerraríamos en',money(s.proy),s.meta?pct(s.pp)+' de la meta':'Sin meta')}
+  ${kpi('Meta del mes',s.meta?money(s.meta):'—',s.meta?(s.proy>=s.meta?'▲ Sobrarían ':'▼ Faltarían ')+money(Math.abs(s.meta-s.proy)):'')}
+  ${kpi('Asesores que llegarían',en+' de '+ls.length,'al ritmo actual')}</div>
+  <div class="card"><h3>Línea de tiempo del mes</h3>${timeline(s)}</div>
+  <div class="grid2"><div class="card"><h3>Escenarios de cierre <small>(línea negra: meta)</small></h3>${esc3.map(([t,v])=>`<div class="row mk" data-tip="${t}|${money(v)}${s.meta?'|'+pct(v/s.meta)+' de la meta':''}"><span>${t}</span><div class="bar"><i class="${!s.meta?'n':v>=s.meta*M.verde?'g':v>=s.meta*M.amarillo?'y':'r'}" style="width:${v/top*100}%"></i>${s.meta?`<u style="left:${s.meta/top*100}%"></u>`:''}</div><em>${short(v)}</em></div>`).join('')}</div>
+  <div class="card"><h3>Velocímetro</h3>${gauge(s)}</div></div>
+  <div class="card"><h3>Meta, venta y proyección por área</h3>${agrupadas(puntosVista(s.m))}</div>
+  <div class="card"><h3>Proyección por asesor <small>(línea negra: su meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.pp-a.pp),'proy','meta','Meta')}</div>`;
+}
+function vBrechas(){
+  const s=scope(),ls=lineasVista(s.m),ps=puntosVista(s.m).filter(p=>p.meta),ritmo=M.trans?s.venta/M.trans:0;
+  const pares=ps.map(p=>({p:p.p,a:M.trans?p.venta/M.trans:0,b:p.dia})),mx=Math.max(...pares.flatMap(x=>[x.a,x.b]),1);
+  const falt=ps.filter(p=>p.falta>0).sort((a,b)=>b.falta-a.falta);
+  return `<h3>Brechas · ${esc(s.name)}</h3><div class="hero">
+  ${kpi('Falta para la meta',s.meta?money(s.falta):'—',s.meta?pct(s.falta/s.meta)+' de la meta':'Sin meta')}
+  ${kpi('Hay que vender por día',s.meta?money(s.dia):'—',M.rest+' días hábiles restantes')}
+  ${kpi('Hoy vendemos por día',money(ritmo),s.meta&&ritmo?(s.dia>ritmo?'Hay que subir '+pct(s.dia/ritmo-1):'El ritmo alcanza'):'')}</div>
+  <div class="grid2"><div class="card"><h3>¿Dónde está lo que falta?</h3>${falt.length?dona(falt.map(p=>({n:p.p,v:p.falta,c:colorArea(p.p)})),'por vender'):'<p>Todas las áreas cubren su meta.</p>'}</div>
+  <div class="card"><h3>Ritmo diario: actual frente a necesario</h3>${pares.map(x=>`<div class="par" data-punto="${esc(x.p)}" data-tip="${esc(x.p)}|Actual: ${money(x.a)}|Necesario: ${money(x.b)}"><b>${esc(x.p)}</b><div class="bar"><i style="width:${x.a/mx*100}%;background:#2a78d6"></i></div><em>${short(x.a)}</em><div class="bar"><i style="width:${x.b/mx*100}%;background:#d03b3b"></i></div><em>${short(x.b)}</em></div>`).join('')}<div class="leg"><span style="background:#2a78d6"></span>Actual <span style="background:#d03b3b"></span>Necesario</div></div></div>
+  <div class="card"><h3>Lo que le falta a cada asesor para su meta</h3>${barrasH(ls.filter(l=>l.meta&&l.falta>0).sort((a,b)=>b.falta-a.falta).map(l=>({k:'· '+l.n,n:l.falta,docs:new Set()})),'#d03b3b').replace(/\|0 documentos/g,'')||'<p>Nadie tiene brecha.</p>'}</div>
+  <div class="card"><h3>Brecha que quedaría al cierre <small>(al ritmo actual, quién pesa más)</small></h3>${cascada(ls)}</div>
+  ${palancas(s)}`;
+}
+
+/* ========== clientes: lectura dinámica ========== */
+const CCOL={'En riesgo':'#eb6834','Perdido':'#d03b3b','Comprando menos':'#eda100','Activo':'#008300','Nuevo':'#2a78d6','Ocasional':'#8a8f98'};
+const CQUE={'En riesgo':'Pasó más del doble de su ciclo normal sin comprar. Llamar esta semana.','Perdido':'Más de 90 días sin comprar. Visitar y entender el motivo.','Comprando menos':'Sigue comprando, pero 40% o más por debajo de antes. Revisar precio, surtido y competencia.','Activo':'Compra con normalidad. Proteger y ofrecer venta cruzada.','Nuevo':'Primera compra este mes. Asegurar la segunda.','Ocasional':'Pocas compras, sin ciclo definido.'};
+const nit=(t,n=34)=>{t=String(t).replace(/^\d+\s*/,'');return t.length>n?t.slice(0,n-1)+'…':t};
+/* fin del histórico, si no llega al último día del mes */
+const corteHist=()=>{const u=Math.max(...HS.rows.map(r=>r[1]));return ym(u)===ym(u+4)&&ym(u)<ym(M.corte)?u:null};
+const enlace=c=>`<a href="#" data-cli="${esc(c.k)}">${esc(nit(c.t,38))}</a>`;
+const tarjetas2=a=>{const tot=a.length||1;return `<div class="est">${CEST.map(([e,,i])=>{const x=a.filter(c=>c.est===e);return `<button class="${UI.ce===e?'on':''}" style="--c:${CCOL[e]}" data-est="${e}"><span><i>${i}</i>${e}</span><b>${x.length.toLocaleString('es-CO')}</b><small>${short(sum(x,c=>c.prom))} al mes · ${pct(x.length/tot)}</small><u style="width:${x.length/tot*100}%"></u></button>`}).join('')}</div>`};
+/* meses de cada cliente: nuevo, repite (compró el mes anterior) o regresa */
+function porTipo(a){
+  return [...Array(nmes()).keys()].map(i=>{const r={i,nuevo:{c:0,v:0},repite:{c:0,v:0},regresa:{c:0,v:0}};
+    a.forEach(c=>{const x=c.mm[i];if(x.n<=0)return;const t=i&&c.mm[i-1].n>0?'repite':c.mm.slice(0,i).some(m=>m.n>0)?'regresa':'nuevo';r[t].c++;r[t].v+=x.n});return r});
+}
+const TIPOS=[['repite','Repiten','#2a78d6'],['regresa','Regresan','#1baf7a'],['nuevo','Nuevos','#eda100']];
+function apiladas(a,campo){
+  const d=porTipo(a),W=900,H=250,L=64,B=22,top=Math.max(...d.map(m=>sum(TIPOS,t=>m[t[0]][campo])),1)*1.1,bw=(W-L)/d.length,fmt=campo==='v'?short:v=>Math.round(v).toLocaleString('es-CO');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Clientes que repiten, regresan y nuevos por mes">${[0,.5,1].map(q=>`<line x1="${L}" x2="${W}" y1="${H-B-q*(H-B-10)}" y2="${H-B-q*(H-B-10)}" class="gr"/><text x="${L-6}" y="${H-B-q*(H-B-10)+4}" text-anchor="end">${fmt(top*q)}</text>`).join('')}
+  ${d.map((m,i)=>{let y=H-B;const x=L+i*bw;return TIPOS.map(([k,,c])=>{const h=Math.max(m[k][campo],0)/top*(H-B-10);y-=h;return h>0?`<rect x="${x+8}" y="${y}" width="${bw-16}" height="${Math.max(h-2,0)}" rx="3" fill="${c}"/>`:''}).join('')+`<text x="${x+bw/2}" y="${H-6}" text-anchor="middle" ${UI.mes===i?'style="font-weight:700;fill:#17241f"':''}>${MES[i]}${i===d.length-1?'*':''}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-mes="${i}" data-tip="${MES[i]}|${TIPOS.map(([k,t])=>t+': '+m[k].c+' · '+short(m[k].v)).join('|')}"/>`}).join('')}</svg>
+  <div class="leg">${TIPOS.map(([,t,c])=>`<span style="background:${c}"></span>${t}`).join(' ')} · * mes en curso, incompleto</div>`;
+}
+function mapaClientes(a){
+  if(!a.length)return '<p>Sin clientes.</p>';
+  const W=900,H=330,L=64,B=34,mx=Math.max(...a.map(c=>c.rec),30),top=Math.max(...a.map(c=>c.prom),1),lo=Math.max(Math.min(...a.map(c=>Math.max(c.prom,1))),1e4),X=v=>L+Math.max(v,0)/mx*(W-L-14),Y=v=>H-B-(Math.log10(Math.max(v,lo))-Math.log10(lo))/(Math.log10(top)-Math.log10(lo)||1)*(H-B-12);
+  const marcasY=[1e4,1e5,1e6,1e7,1e8].filter(v=>v>=lo&&v<=top);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cada cliente según días sin comprar y compra mensual">${marcasY.map(v=>`<line x1="${L}" x2="${W-14}" y1="${Y(v)}" y2="${Y(v)}" class="gr"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${short(v)}</text>`).join('')}
+  ${[0,30,60,90,180,270].filter(v=>v<=mx).map(v=>`<text x="${X(v)}" y="${H-18}" text-anchor="middle">${v}</text>`).join('')}<text x="${(W+L)/2}" y="${H-3}" text-anchor="middle">Días sin comprar → (a la derecha, más frío) · Alto = compra más al mes</text>
+  ${a.map(c=>`<circle cx="${X(c.rec).toFixed(1)}" cy="${Y(c.prom).toFixed(1)}" r="4" fill="${CCOL[c.est]}" fill-opacity=".65" data-cli="${esc(c.k)}" data-tip="${esc(c.t)}|${c.est}|${money(c.prom)} al mes|${c.rec} días sin comprar"/>`).join('')}</svg>
+  <div class="leg">${CEST.map(([e])=>`<span style="background:${CCOL[e]}"></span>${e}`).join(' ')} · toque un punto para abrir el cliente</div>`;
+}
+function lecturaCartera(a,todos){
+  const tot=sum(todos,c=>c.prom)||1,v=sum(a,c=>c.prom),li=[];
+  if(!a.length)return '<p>No hay clientes con este filtro.</p>';
+  if(!UI.ce){const r=todos.filter(c=>['En riesgo','Comprando menos','Perdido'].includes(c.est)),ac=todos.filter(c=>c.est==='Activo'),ord=[...todos].sort((x,y)=>y.total-x.total),t10=sum(ord.slice(0,10),c=>c.total)/(sum(todos,c=>c.total)||1);
+    li.push(`<b>${todos.length.toLocaleString('es-CO')} clientes</b> en la cartera; <b>${ac.length.toLocaleString('es-CO')} activos</b> aportan el ${pct(sum(ac,c=>c.prom)/tot)} de la compra mensual.`,
+    `<b>${r.length.toLocaleString('es-CO')} necesitan gestión</b> (en riesgo, comprando menos o perdidos): representan <b>${short(sum(r,c=>c.prom))} al mes</b>.`,
+    `Los 10 más grandes hacen el ${pct(t10)} de la venta del año.`,'Toque un estado arriba para que las gráficas muestren solo ese grupo.');}
+  else{const dias=med(a.map(c=>c.rec)),area=group(a.map(c=>({k:c.area||'Sin área',n:c.prom,q:0,doc:c.k})),x=>x.k)[0];
+    li.push(`<b>${a.length.toLocaleString('es-CO')} clientes ${UI.ce.toLowerCase()}</b>: ${short(v)} al mes, ${pct(v/tot)} de la compra mensual de la cartera.`,
+    `La mitad lleva <b>${Math.round(dias)} días o más</b> sin comprar.`,area?`Donde más pesa: <b>${esc(area.k)}</b> (${short(area.n)} al mes).`:'',CQUE[UI.ce]);}
+  return `<ul>${li.filter(Boolean).map(t=>`<li>${t}</li>`).join('')}</ul>`;
+}
+function lecturaMes(a){
+  const n=nmes(),i=UI.mes??Math.max(n-2,0),t=porTipo(a),m=t[i],hoy=a.filter(c=>c.mm[i].n>0),ant=i?a.filter(c=>c.mm[i-1].n>0):[],venta=sum(a,c=>c.mm[i].n),va=i?sum(a,c=>c.mm[i-1].n):0,dej=ant.filter(c=>c.mm[i].n<=0);
+  const dif=i?a.map(c=>({c,d:c.mm[i].n-c.mm[i-1].n})).filter(x=>x.d):[],sub=[...dif].sort((x,y)=>y.d-x.d).slice(0,6).filter(x=>x.d>0),baj=[...dif].sort((x,y)=>x.d-y.d).slice(0,6).filter(x=>x.d<0);
+  const lista=(l,cls)=>l.length?l.map(x=>`<div class="mov">${enlace(x.c)}<b class="${cls}">${x.d>0?'+':'-'}${short(Math.abs(x.d))}</b></div>`).join(''):'<p>Sin datos.</p>';
+  return `<div class="card"><h3>Lectura mes a mes <small>(elija un mes)</small></h3><div class="pills">${[...Array(n).keys()].map(k=>`<button data-mes="${k}" class="${k===i?'on':''}">${MES[k]}${k===n-1?'*':''}</button>`).join('')}</div>
+  <p class="lee">En <b>${MES[i]}</b> compraron <b>${hoy.length.toLocaleString('es-CO')} clientes</b>${i?` (${flecha(ant.length?hoy.length/ant.length-1:null)} frente a ${MES[i-1]})`:''} por <b>${short(venta)}</b>${i&&va?` (${flecha(venta/va-1)})`:''}. ${i?`${m.repite.c} repitieron, ${m.regresa.c} regresaron y ${m.nuevo.c} fueron nuevos. <b>${dej.length}</b> que compraron en ${MES[i-1]} no volvieron (${short(sum(dej,c=>c.mm[i-1].n))}).`:''}${i===n-1?' <small>Mes incompleto: todavía puede cambiar.</small>':''}</p>${corteHist()&&ym(corteHist())%12===i?`<p class="nota">⚠ El histórico solo llega al ${dlabel(corteHist())}: a ${MES[i]} le faltan días y la comparación sale más baja de lo real.</p>`:''}
+  ${i?`<div class="two"><div><h3>▲ Los que más subieron</h3>${lista(sub,'up')}</div><div><h3>▼ Los que más bajaron</h3>${lista(baj,'down')}</div></div>`:''}</div>`;
+}
+function vCartera(){
+  if(!HS)return sinHist;
+  const todos=enAlcance(),a=todos.filter(c=>!UI.ce||c.est===UI.ce),sv=riesgo(todos).concat(todos.filter(c=>c.est==='Perdido')).filter(c=>c.sinVend);
+  const porEst=CEST.map(([e])=>({n:e,v:sum(todos.filter(c=>c.est===e),c=>c.prom),c:CCOL[e]}));
+  const top=[...a].sort((x,y)=>y.total-x.total).slice(0,12),mx=Math.max(...top.map(c=>c.total),1);
+  return `${fuente()}${tarjetas2(todos)}
+  <div class="card lect" style="--c:${CCOL[UI.ce]||'#0f6b52'}"><h3>Lectura · ${UI.ce||'toda la cartera'}</h3>${lecturaCartera(a,todos)}${UI.ce?`<button data-ver>Ver la lista de estos clientes</button> <button data-est="${UI.ce}">Quitar filtro</button>`:''}</div>
+  <div class="grid2"><div class="card"><h3>Compra mensual por estado</h3>${dona(porEst,'al mes')}</div>
+  <div class="card"><h3>Los 12 que más han comprado</h3>${top.map(c=>`<div class="row hb clic" data-cli="${esc(c.k)}" data-tip="${esc(c.t)}|${money(c.total)} en el año|${c.est}"><span>${esc(nit(c.t,30))}</span><div class="bar"><i style="width:${c.total/mx*100}%;background:${CCOL[c.est]}"></i></div><em>${short(c.total)}</em></div>`).join('')}</div></div>
+  <div class="card"><h3>Mapa de clientes</h3>${mapaClientes(a)}</div>
+  <div class="card"><h3>¿Quién compra cada mes? <span class="seg"><button data-met="c" class="${UI.met!=='v'?'on':''}">Clientes</button> <button data-met="v" class="${UI.met==='v'?'on':''}">Venta</button></span></h3>${apiladas(a,UI.met||'c')}</div>
+  ${lecturaMes(a)}
+  ${sv.length&&!UI.ce?`<div class="card warn"><b>${sv.length} clientes en riesgo o perdidos fueron atendidos por alguien que no registra ventas este mes</b> (${short(sum(sv,c=>c.prom))} de compra mensual). <button data-csin>Ver y reasignar</button></div>`:''}
+  ${analisisCartera(a)}`;
+}
+const chips=(lista,vacio)=>`<div class="pills"><button data-chip="" class="${UI.ce?'':'on'}">${vacio}</button>${lista.map(e=>`<button data-chip="${e}" style="--c:${CCOL[e]}" class="${UI.ce===e?'on':''}"><s style="background:${CCOL[e]}"></s>${e}</button>`).join('')}</div>`;
+function graficasCliente(c){
+  const bar1=(t,val,fmt,col)=>{const d=c.mm.map(val),W=420,H=170,B=20,top=Math.max(...d,1)*1.18,bw=W/d.length;
+    return `<div class="card"><h3>${t}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t}">${d.map((v,i)=>{const h=Math.max(v,0)/top*(H-B);return `<rect x="${i*bw+4}" y="${H-B-h}" width="${bw-8}" height="${h}" rx="3" fill="${col}"/><text x="${i*bw+bw/2}" y="${H-B-h-4}" text-anchor="middle">${v?fmt(v):''}</text><text x="${i*bw+bw/2}" y="${H-5}" text-anchor="middle">${MES[i]}</text>`}).join('')}</svg></div>`};
+  return `<div class="grid2">${bar1('Cuánto compró cada mes (millones)',x=>x.n,v=>(v/1e6).toLocaleString('es-CO',{maximumFractionDigits:1}),'#2a78d6')}${bar1('Cuántas veces compró cada mes',x=>x.c,v=>v,'#1baf7a')}</div>`;
+}
+const volver=c=>`<p><button data-cli="">‹ Volver a la lista</button> <span class="b" style="background:${CCOL[c.est]}22">${c.est}</span></p>${graficasCliente(c)}${fichaCliente(c)}`;
+function vBuscar(){
+  if(!HS)return sinHist;
+  const sel=UI.cli&&clientes().find(c=>c.k===UI.cli);
+  if(sel)return volver(sel);
+  return `${fuente()}<div class="card"><h3>Buscar y filtrar clientes</h3><div class="filters">${buscador()}</div>${chips(CEST.map(e=>e[0]),'Todos')}<div class="filters">
+  <select data-cf="cmm">${o('si','Compraron en',UI.cmm||'si')}${o('no','NO compraron en',UI.cmm)}</select>
+  <select data-cf="cm">${o('','cualquier mes',UI.cm)}${[...Array(nmes()).keys()].map(i=>o(i,MES[i],UI.cm)).join('')}</select>
+  <select data-cf="cf">${o('','Cualquier frecuencia',UI.cf)}${Object.entries(FREQ).map(([k,x])=>o(k,x[0],UI.cf)).join('')}</select>
+  <select data-cf="cv">${Object.entries(METRICA).map(([k,x])=>o(k,x[0],UI.cv||'n')).join('')}</select>
+  <button data-clim>Limpiar</button><button data-csv>Exportar lista</button></div><small>Toque un cliente para ver su ficha con gráficas. Toque un encabezado para ordenar.</small><div id="ctab">${filasClientes()}</div></div>`;
+}
+function vContacto(){
+  if(!HS)return sinHist;
+  const sel=UI.cli&&clientes().find(c=>c.k===UI.cli);
+  if(sel)return volver(sel);
+  const cl=seguimientoClientes(scope()),REC=['En riesgo','Comprando menos','Perdido'],base=enAlcance().filter(c=>REC.includes(c.est)&&(!UI.csin||c.sinVend)),a=base.filter(c=>!UI.ce||c.est===UI.ce);
+  const top=a.slice(0,10),mx=Math.max(...top.map(c=>c.prom),1),g=gestion(),hechos=base.filter(c=>g[c.k]?.e&&g[c.k].e!=='Pendiente').length;
+  return `<div class="hero">${kpi('Por recuperar',base.length.toLocaleString('es-CO')+' clientes',short(sum(base,c=>c.prom))+' de compra mensual','r')}${kpi('Ya gestionados',hechos.toLocaleString('es-CO'),pct(hechos/(base.length||1))+' de la lista (en este computador)')}${kpi('Los 10 primeros valen',short(sum(top,c=>c.prom)),'al mes: empiece por ellos','y')}</div>
+  <div class="card"><h3>Prioridad de llamada <small>(toque uno para abrirlo)</small></h3>${chips(REC,'Todos')}${top.map(c=>`<div class="row hb clic" data-cli="${esc(c.k)}" data-tip="${esc(c.t)}|${c.est}|${money(c.prom)} al mes|${c.rec} días sin comprar|${esc(c.v)}"><span>${esc(nit(c.t,30))}</span><div class="bar"><i style="width:${c.prom/mx*100}%;background:${CCOL[c.est]}"></i></div><em>${short(c.prom)}</em></div>`).join('')}</div>
+  <div class="card"><h3>Lista de gestión</h3><div class="filters">${buscador()}<button data-csin>${UI.csin?'Ver todos':'Solo sin vendedor activo'}</button><button data-clim>Limpiar</button><button data-csv>Exportar lista</button></div><div id="ctab">${filasClientes()}</div></div>
+  <div class="card"><h3>Compraron este mes y llevan más de 3 días hábiles sin volver</h3>${cl.length?`<div class="sc"><table><tr><th>Cliente</th><th>Compró en el mes</th><th>Última compra</th><th>Lo atendió</th></tr>${cl.map(c=>`<tr><td>${esc(c.k)}</td><td>${money(c.n)}</td><td>${dlabel(c.u)}</td><td>${esc(c.v)}</td></tr>`).join('')}</table></div>`:'<p>No hay clientes en esta condición.</p>'}</div>`;
+}
+function vVentas(){
+  if(!HS)return sinHist;
+  const data=porMes(),a=enAlcance();
+  return `${fuente()}<div class="grid2">${barrasMes(data,'n','Venta por mes')}${barrasMes(data,'dia','Venta por día hábil (comparación justa)')}</div>
+  <div class="card"><h3>Venta de clientes identificados: repiten, regresan y nuevos</h3>${apiladas(a,'v')}</div>
+  ${lecturaMes(a)}
+  <div class="card"><h3>Venta por día hábil, por área <small>(según el área actual de cada vendedor; no incluye vendedores sin ventas este mes)</small></h3>${mensualAreas()}</div>`;
+}
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-est],[data-mes],[data-met],[data-chip],[data-ver]');if(!t)return;
+  if(t.hasAttribute('data-est'))UI.ce=UI.ce===t.dataset.est?'':t.dataset.est;
+  else if(t.hasAttribute('data-mes'))UI.mes=+t.dataset.mes;
+  else if(t.hasAttribute('data-met'))UI.met=t.dataset.met;
+  else if(t.hasAttribute('data-chip')){UI.ce=t.dataset.chip;UI.cp=0}
+  else{const est=UI.ce;ir('cbuscar');UI.ce=est;scrollTo(0,0)}
+  render(true);
+});
+
+/* ========== comisiones por área (el líder va dentro de su punto) ========== */
+function fichaLider(lid){
+  return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Comisión sobre el cumplimiento del punto: proyecta ${lid.meta?pct(lid.pp):'—'}</small></div><strong>${money(lid.lider)}</strong></div>
+  <details ${UI.as?'':'open'}><summary>Escala del líder</summary>${tiers(M.lider.esc,lid.meta,lid.venta,lid.proy)}</details>`;
+}
+function vEquipo(){
+  const s=scope(),ls=lineasVista(s.m),lid=lider(s.m),areas=puntosVista(s.m).filter(p=>!UI.as||ls.some(l=>l.p===p.p));
+  const al100=p=>sum(s.m.lineas.filter(l=>l.p===p.p),l=>rate(M.escala[l.p],1)*l.meta)+(lid&&lid.p===p.p?rate(M.lider.esc,1)*p.meta:0);
+  const comp=areas.map(p=>({n:p.p,a:p.com,b:al100(p)})),mx=Math.max(...comp.flatMap(x=>[x.a,x.b]),1),max=Math.max(...ls.map(l=>l.com),1);
+  const cerca=ls.map(l=>{const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.pp&&p);if(!nx||!l.meta||/vacante/i.test(l.n))return null;return {l,t:nx[0],extra:nx[0]*l.meta-l.proy,gana:nx[0]*l.meta*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
+  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Si cada uno cumple el 100%',money(sum(comp,x=>x.b)),UI.as?'Total del área':'Personas y líder')}${kpi('Personas que comisionan',ls.filter(l=>l.com>0).length+' de '+ls.length,'al ritmo actual')}</div>
+  <div class="grid2"><div class="card"><h3>Comisión proyectada por área</h3>${dona(comp.map(x=>({n:x.n,v:x.a,c:colorArea(x.n)})),'comisión')}</div>
+  <div class="card"><h3>Proyectada frente a cumplir el 100%</h3>${comp.map(x=>`<div class="par" data-tip="${esc(x.n)}|Proyectada: ${money(x.a)}|Al 100%: ${money(x.b)}"><b>${esc(x.n)}</b><div class="bar"><i style="width:${x.a/mx*100}%;background:#2a78d6"></i></div><em>${short(x.a)}</em><div class="bar"><i style="width:${x.b/mx*100}%;background:#c3cbc8"></i></div><em>${short(x.b)}</em></div>`).join('')}<div class="leg"><span style="background:#2a78d6"></span>Proyectada <span style="background:#c3cbc8"></span>Al 100%</div></div></div>
+  ${areas.map(p=>{const gente=ls.filter(l=>l.p===p.p).sort((a,b)=>b.com-a.com);return `<div class="card area" style="--c:${colorArea(p.p)}"><h3>${esc(p.p)} <span>${money(UI.as?sum(gente,l=>l.com):p.com)}</span></h3>${lid&&lid.p===p.p&&!UI.as?fichaLider(lid):''}${gente.map(l=>`<div class="row" data-com="${esc(l.key)}" data-tip="${esc(l.n)}|Proyecta ${pct(l.pp)}|Comisión ${money(l.com)}|Toque para ver su escala"><span>${esc(l.n)}</span>${bar(l.com/max,[0,'n'])}<em>${money(l.com)}</em></div>`).join('')}</div>`}).join('')}
+  <div class="card"><h3>Quiénes están más cerca de subir de nivel</h3>${cerca.length?`<div class="sc"><table><tr><th>Asesor</th><th>Área</th><th>Proyecta</th><th>Siguiente nivel</th><th>Le falta vender sobre su ritmo</th><th>Comisionaría</th></tr>${cerca.map(x=>`<tr><td>${esc(x.l.n)}</td><td>${esc(x.l.p)}</td><td>${pct(x.l.pp)}</td><td>${pct(x.t)}</td><td>${money(x.extra)}</td><td><b>${money(x.gana)}</b></td></tr>`).join('')}</table></div>`:'<p>Nadie tiene un nivel superior pendiente.</p>'}</div>`;
+}
+function vEscala(){
+  const s=scope(),lid=lider(s.m),next=s.linea&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.pp&&p);
+  if(!s.linea)return `<div class="card"><h3>Elija una persona</h3><div class="pills">${lineasVista(s.m).map(l=>`<button data-com="${esc(l.key)}">${esc(l.n)} · ${esc(l.p)}</button>`).join('')}</div></div>
+    ${lid&&(!UI.ar||UI.ar===lid.p)?`<div class="card area" style="--c:${colorArea(lid.p)}"><h3>${esc(lid.p)}</h3>${fichaLider(lid)}</div>`:''}`;
+  return `<div class="hero">${kpi('Comisión proyectada · '+esc(s.name),money(s.com),'Con corte '+dlabel(M.corte))}${kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Cerrando en '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior')}${kpi('Proyección de cierre',s.meta?pct(s.pp):'—',money(s.proy))}</div>
+  <div class="grid2"><div class="card"><h3>Velocímetro</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.proy,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
+  <div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
+}
 
 /* ========== conexión con Google Drive (solo lectura) ========== */
 const DRV='https://www.googleapis.com/drive/v3/files';

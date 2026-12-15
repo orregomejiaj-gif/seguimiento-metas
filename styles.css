@@ -127,3 +127,9 @@ tr.sel td{background:#e8f3ee}
 ul.lect{margin:8px 0 0;padding-left:18px;line-height:1.6}
 @media(max-width:700px){.hm td{min-width:52px;font-size:11px;padding:6px 3px}}
 .tiers td.ok{background:#d6f1e5;color:#0e6b49}.tiers td small{display:block;color:#6b7280;font-weight:400}.tiers td.ok small{color:#0e6b49}.tiers tr.tot td{border-top:2px solid #17241f;background:#f7f9f8}
+
+/* v21 gráficas detalladas */
+.bar.det,.row .bar.det{height:22px;border-radius:7px}.bar.det i{position:relative;border-radius:7px;min-width:3px}.bar.det i b{position:absolute;left:8px;top:50%;transform:translateY(-50%);font-size:11px;color:#fff;white-space:nowrap;font-weight:700}.bar.det i.lo b{left:calc(100% + 6px);color:var(--ink)}.bar.det i.n b{color:#fff}.bar.det u{top:-4px;height:30px}
+.dona ul.dl{display:grid;grid-template-columns:auto auto auto;gap:6px 14px;align-items:center}.dona ul.dl li{display:contents;cursor:pointer}.dona ul.dl li span{white-space:nowrap}.dona ul.dl li strong{text-align:right}.dona ul.dl li b{text-align:right;color:var(--mut)}
+svg text.val{font-weight:700;fill:#17241f;font-size:11px}
+.row em small{display:block;color:var(--mut);font-size:10px}.row.mk .bar.det i b{font-size:11px}

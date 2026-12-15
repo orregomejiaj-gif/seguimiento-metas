@@ -270,11 +270,11 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
 }
-const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
+const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar'}],
@@ -403,6 +403,73 @@ function mini(data,key,title,fmt){
   return `<div class="card"><h3>${title} <small>último: ${last?fmt(last[key]):'—'} · promedio: ${fmt(prom)}</small></h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title} por día">
   ${data.map((d,i)=>{const h=Math.max(d[key],0)/top*(H-B),x=i*bw,y=H-B-h,r=Math.min(4,h);return `${h>0?`<path d="M${x+3} ${H-B}V${y+r}q0-${r} ${r}-${r}H${x+bw-3-r}q${r} 0 ${r} ${r}V${H-B}Z" fill="${d.f===UI.dsel?'#104281':'#2a78d6'}"/>`:''}<text x="${x+bw/2}" y="${H-4}" text-anchor="middle">${dlabel(d.f).slice(0,2)}</text><rect class="hit" x="${x}" y="0" width="${bw}" height="${H-B}" data-dsel="${d.f}" data-tip="${wd(d.f)} ${dlabel(d.f)}|${title}: ${fmt(d[key])}"/>`}).join('')}
   <line x1="0" x2="${W}" y1="${H-B-prom/top*(H-B)}" y2="${H-B-prom/top*(H-B)}" class="le"/></svg></div>`;
+}
+
+/* ========== ventas por día anterior y por semana ========== */
+const wkOf=f=>f-((new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7);
+const clsQ=q=>!isFinite(q)?'n':q>=1?'g':q>=M.amarillo?'y':'r';
+function semanasDe(s){
+  const g=new Map();
+  M.days.forEach(d=>{const k=wkOf(d.f);let o=g.get(k);if(!o){o={k,ini:d.f,fin:d.f,wt:0,dias:[]};g.set(k,o)}o.ini=Math.min(o.ini,d.f);o.fin=Math.max(o.fin,d.f);o.wt+=d.w;o.dias.push(d)});
+  return [...g.values()].sort((a,b)=>a.ini-b.ini).map(o=>{
+    const rs=s.rows.filter(r=>r.f>=o.ini&&r.f<=o.fin),wp=sum(o.dias.filter(d=>d.f<=M.corte),d=>d.w),t=ticketOf(rs);
+    const porDia=o.dias.map(d=>({f:d.f,w:d.w,past:d.f<=M.corte,n:sum(rs.filter(r=>r.f===d.f),r=>r.n),md:s.meta*d.w/M.total}));
+    return {...o,rs,wp,venta:sum(rs,r=>r.n),meta:s.meta*o.wt/M.total,esp:s.meta*wp/M.total,docs:t.docs,ticket:t.ticket,cli:new Set(rs.map(r=>r.t)).size,porDia,
+      est:wp===0?'futura':wp<o.wt?'en curso':'cerrada',lab:dlabel(o.ini)+' al '+dlabel(o.fin)};
+  });
+}
+function vAyer(){
+  const s=scope(),ws=workdays();
+  if(!ws.length)return '<div class="card">Sin días hábiles en el período.</div>';
+  let ae=0,av=0;
+  const data=ws.map((d,i)=>{const st=dayStats(s.rows,d.f),md=s.meta*d.w/M.total;ae+=md;av+=st.n;return {...st,md,w:d.w,ae,av,q:md?st.n/md:NaN}}).map((d,i,a)=>({...d,ant:a[i-1]}));
+  const sel=data.find(d=>d.f===UI.dsel)||data.at(-1),ant=sel.ant;
+  const dl=(k)=>{if(!ant||!ant[k])return 'Sin día anterior';const v=sel[k]/ant[k]-1;return (v>=0?'▲ ':'▼ ')+pct(Math.abs(v))+' vs '+dlabel(ant.f)};
+  const rs=s.rows.filter(r=>r.f===sel.f),vsDia=sel.md?(sel.n>=sel.md?'Por encima en '+money(sel.n-sel.md):'Faltó '+money(sel.md-sel.n)):'Sin meta';
+  const sinVenta=data.filter(d=>d.w>0&&d.n<=0).length;
+  return `<div class="kpis">${kpi((sel.f===data.at(-1).f?'Último día con ventas · ':'')+wd(sel.f)+' '+dlabel(sel.f),money(sel.n),dl('n'),clsQ(sel.q)==='n'?'':clsQ(sel.q))}${kpi('Meta de ese día',s.meta?money(sel.md):'—',s.meta?pct(sel.q)+' · '+vsDia:'Sin meta')}${kpi('Acumulado del mes a ese día',money(sel.av),s.meta?'Tocaba '+money(sel.ae)+' · '+(sel.av>=sel.ae?'+':'−')+short(Math.abs(sel.av-sel.ae)):'')}${kpi('Días sin ventas',sinVenta,'de '+data.length+' hábiles transcurridos',sinVenta?'r':'g')}</div>
+  <div class="card"><h3>Ventas de los días anteriores <small>(toque un día para ver su detalle)</small></h3><div class="sc"><table><tr><th>Día</th><th>Venta</th><th>Meta del día</th><th>Cumplió</th><th>Vs día anterior</th><th>Acumulado</th><th>Debía ir</th><th>Documentos</th><th>Clientes</th><th>Ticket</th></tr>
+  ${[...data].reverse().map(d=>{const dv=d.ant&&d.ant.n?d.n/d.ant.n-1:NaN;return `<tr data-dsel="${d.f}" class="${d.f===sel.f?'sel':''}" style="cursor:pointer"><td><b>${wd(d.f)} ${dlabel(d.f)}</b></td><td>${money(d.n)}</td><td>${s.meta?money(d.md):'—'}</td><td>${s.meta?`<span class="b ${clsQ(d.q)}">${pct(d.q)}</span>`:'—'}</td><td>${isFinite(dv)?(dv>=0?'▲ ':'▼ ')+pct(Math.abs(dv)):'—'}</td><td>${short(d.av)}</td><td>${s.meta?short(d.ae):'—'}</td><td>${d.docs}</td><td>${d.cli}</td><td>${money(d.ticket)}</td></tr>`}).join('')}</table></div></div>
+  <div class="card"><h3>Detalle de ${wd(sel.f)} ${dlabel(sel.f)}</h3><div class="kpis">${kpi('Venta',money(sel.n),dl('n'))}${kpi('Documentos',sel.docs,dl('docs'))}${kpi('Ticket promedio',money(sel.ticket),dl('ticket'))}${kpi('Devoluciones y notas',money(sel.dev),'del día')}</div>
+  <div class="two"><div>${gtable(group(rs,r=>r.v),'Vendedor',10)}</div><div>${gtable(group(rs,r=>r.t),'Cliente',10)}</div></div></div>`;
+}
+function vSemanal(){
+  const s=scope(),W=semanasDe(s).filter(w=>w.est!=='futura'||s.meta);
+  const hechas=W.filter(w=>w.est!=='futura'),cur=hechas.at(-1),prev=hechas.at(-2);
+  if(!cur)return '<div class="card">Aún no hay semanas con ventas.</div>';
+  const full=hechas.filter(w=>w.est==='cerrada'),best=[...full].sort((a,b)=>b.venta-a.venta)[0],worst=[...full].sort((a,b)=>a.venta-b.venta)[0],prom=full.length?sum(full,w=>w.venta)/full.length:0;
+  const q=w=>w.esp?w.venta/w.esp:NaN;
+  const Wd=560,H=210,L=8,B=34,top=Math.max(...W.map(w=>Math.max(w.venta,w.meta)),1)*1.12,bw=(Wd-L)/W.length,Y=v=>H-B-v/top*(H-B-14);
+  const svg=`<svg viewBox="0 0 ${Wd} ${H}" role="img" aria-label="Venta por semana frente a la meta de la semana">${W.map((w,i)=>{const x=L+i*bw,h=Math.max(w.venta,0)/top*(H-B-14),y=H-B-h,r=Math.min(4,h),cc=w.est==='futura'?'#c9ced4':{g:'#1baf7a',y:'#eda100',r:'#d03b3b',n:'#2a78d6'}[clsQ(q(w))];
+    return `<g data-tip="Semana ${esc(w.lab)}|Venta: ${money(w.venta)}|Meta de la semana: ${s.meta?money(w.meta):'—'}|Cumplimiento a la fecha: ${s.meta&&w.esp?pct(q(w)):'—'}">${h>0?`<path d="M${x+8} ${H-B}V${y+r}q0-${r} ${r}-${r}H${x+bw-8-r}q${r} 0 ${r} ${r}V${H-B}Z" fill="${cc}"/>`:''}
+    ${s.meta?`<line x1="${x+4}" x2="${x+bw-4}" y1="${Y(w.meta)}" y2="${Y(w.meta)}" stroke="#17241f" stroke-width="2" stroke-dasharray="5 3"/>`:''}
+    <text x="${x+bw/2}" y="${Math.max(y-5,12)}" text-anchor="middle" class="val">${w.est==='futura'?'':short(w.venta)}</text><text x="${x+bw/2}" y="${H-18}" text-anchor="middle">Sem ${i+1}</text><text x="${x+bw/2}" y="${H-5}" text-anchor="middle" style="font-size:9px">${esc(dlabel(w.ini))}–${esc(dlabel(w.fin))}</text></g>`}).join('')}</svg>`;
+  const dias=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
+  return `<div class="kpis">${kpi('Semana en curso · '+cur.lab,money(cur.venta),s.meta&&cur.esp?pct(q(cur))+' de lo que tocaba a hoy ('+money(cur.esp)+')':'Sin meta',s.meta?clsQ(q(cur)):'')}${kpi('Vs semana anterior',prev?(cur.venta>=prev.venta?'▲ ':'▼ ')+pct(Math.abs(prev.venta?cur.venta/prev.venta-1:0)):'—',prev?(cur.est==='cerrada'?'Semana completa':'Semana aún en curso')+' · anterior: '+short(prev.venta):'Primera semana')}${kpi('Mejor semana cerrada',best?short(best.venta):'—',best?best.lab:'Aún no hay semanas cerradas','g')}${kpi('Promedio semanal',full.length?short(prom):'—',full.length?'en '+full.length+' semanas cerradas':'')}</div>
+  <div class="card"><h3>Venta por semana frente a la meta <small>(línea punteada = meta de la semana)</small></h3>${svg}</div>
+  <div class="card"><h3>Mapa semana por semana <small>(cada cuadro es lo vendido ese día; el color es el cumplimiento de la meta del día)</small></h3><div class="sc"><table class="hm"><tr><th>Semana</th>${dias.map(d=>`<th>${d}</th>`).join('')}<th>Total</th></tr>
+  ${W.map((w,i)=>`<tr><td><b>Sem ${i+1}</b><br><small>${esc(w.lab)}</small></td>${dias.map((_,j)=>{const d=w.porDia.find(x=>(wd(x.f))===dias[j]);if(!d)return '<td></td>';if(!d.past)return `<td class="hn">${d.w?'':'—'}</td>`;const qq=d.md?d.n/d.md:NaN;return `<td class="h${d.w===0&&d.n<=0?'n':d.n<=0?'k':clsQ(qq)}" data-dsel="${d.f}" style="cursor:pointer" title="${wd(d.f)} ${dlabel(d.f)}">${d.w===0&&d.n<=0?'—':celda(d.n)}</td>`}).join('')}<td><b>${short(w.venta)}</b></td></tr>`).join('')}</table></div><p><small>Negro = día hábil sin ventas. Gris = día que aún no llega.</small></p></div>
+  <div class="card"><h3>Comparativo de semanas</h3><div class="sc"><table><tr><th>Semana</th><th>Venta</th><th>Meta de la semana</th><th>Cumplió</th><th>Vs semana anterior</th><th>Documentos</th><th>Clientes</th><th>Ticket</th></tr>
+  ${W.filter(w=>w.est!=='futura').map((w,i,a)=>{const pv=a[i-1],dv=pv&&pv.venta&&w.est==='cerrada'?w.venta/pv.venta-1:NaN;return `<tr><td><b>${esc(w.lab)}</b> ${w.est==='en curso'?'<span class="b y">en curso</span>':''}</td><td>${money(w.venta)}</td><td>${s.meta?money(w.meta):'—'}</td><td>${s.meta&&w.esp?`<span class="b ${clsQ(q(w))}">${pct(q(w))}</span>`:'—'}</td><td>${isFinite(dv)?(dv>=0?'▲ ':'▼ ')+pct(Math.abs(dv)):'—'}</td><td>${w.docs}</td><td>${w.cli}</td><td>${money(w.ticket)}</td></tr>`}).join('')}</table></div></div>`;
+}
+function vSemanas(){
+  const s=scope(),W=semanasDe(s),hechas=W.filter(w=>w.est!=='futura');
+  if(!hechas.length)return '<div class="card">Aún no hay semanas con ventas.</div>';
+  const q=w=>w.esp?w.venta/w.esp:NaN;
+  const cards=hechas.map((w,i)=>{
+    const pv=hechas[i-1],dd=w.porDia.filter(d=>d.past&&d.w>0),mj=[...dd].sort((a,b)=>b.n-a.n)[0],pe=[...dd].sort((a,b)=>a.n-b.n)[0],ceros=dd.filter(d=>d.n<=0);
+    const vend=group(w.rs,r=>r.v),cli=group(w.rs,r=>r.t),tv=vend[0],tc=cli[0],tot=w.venta||1;
+    const L=[];
+    L.push(s.meta?`Vendió <b>${money(w.venta)}</b>${w.est==='cerrada'?` de <b>${money(w.meta)}</b> de meta (<b>${pct(q(w))}</b>).`:` frente a <b>${money(w.esp)}</b> que tocaba a hoy (<b>${pct(q(w))}</b>); la semana aún no termina.`}`:`Vendió <b>${money(w.venta)}</b> (sin meta).`);
+    if(pv&&pv.est!=='futura'){const a=q(w),b=q(pv);L.push(s.meta&&isFinite(a)&&isFinite(b)?`Frente a la semana anterior el cumplimiento ${a>=b?'subió':'bajó'} ${Math.abs((a-b)*100).toLocaleString('es-CO',{maximumFractionDigits:1})} puntos (${pct(b)} → ${pct(a)}).`:`Semana anterior: ${money(pv.venta)}.`)}
+    if(mj&&pe&&mj.f!==pe.f)L.push(`Mejor día: <b>${wd(mj.f)} ${dlabel(mj.f)}</b> con ${money(mj.n)}. Día más flojo: <b>${wd(pe.f)} ${dlabel(pe.f)}</b> con ${money(pe.n)}.`);
+    if(ceros.length)L.push(`⚠️ Sin ventas en: ${ceros.map(d=>wd(d.f)+' '+dlabel(d.f)).join(', ')}.`);
+    if(tv)L.push(`Quien más aportó: <b>${esc(tv.k)}</b> (${pct(tv.n/tot)} de la semana). Cliente que más compró: <b>${esc(tc.k)}</b> (${money(tc.n)}).`);
+    L.push(`${w.docs} documentos · ${w.cli} clientes · ticket promedio ${money(w.ticket)}.`);
+    return `<div class="card"><h3>Semana ${i+1} · ${esc(w.lab)} ${w.est==='en curso'?'<span class="b y">en curso</span>':''} ${s.meta&&w.esp?`<span class="b ${clsQ(q(w))}">${pct(q(w))}</span>`:''}</h3>${s.meta&&w.esp?bar(Math.min(q(w),1.2)/1.2,[0,clsQ(q(w))==='n'?'g':clsQ(q(w))],1/1.2):''}<ul class="lect">${L.map(x=>`<li>${x}</li>`).join('')}</ul></div>`}).reverse().join('');
+  const falta=Math.max(s.meta-s.venta,0),pend=W.filter(w=>w.est!=='cerrada').map(w=>{const dr=sum(w.dias.filter(d=>d.f>M.corte),d=>d.w);return {w,dr,need:M.rest?falta*dr/M.rest:0}}).filter(x=>x.dr>0);
+  const plan=s.meta?`<div class="card"><h3>Lo que falta para cerrar la meta, por semana</h3>${falta>0?`<p>Faltan <b>${money(falta)}</b> en <b>${M.rest}</b> días hábiles (${money(M.rest?falta/M.rest:0)} por día). Repartido por semana:</p><div class="sc"><table><tr><th>Semana</th><th>Días hábiles que faltan</th><th>Hay que vender</th></tr>${pend.map(x=>`<tr><td>${esc(x.w.lab)}</td><td>${x.dr.toLocaleString("es-CO")}</td><td><b>${money(x.need)}</b></td></tr>`).join('')}</table></div>`:'<p>✅ La meta del mes ya está cumplida.</p>'}</div>`:'';
+  return plan+cards;
 }
 function vDiario(){
   const s=scope(),data=workdays().map(d=>({...dayStats(s.rows,d.f),md:s.meta*d.w/M.total,w:d.w}));
@@ -1063,13 +1130,13 @@ async function sincronizar(){
     const fs=(await listar()).filter(f=>/\.xls[xm]$/i.test(f.name)||f.mimeType==='application/vnd.google-apps.spreadsheet').sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime));
     const act=fs.find(f=>/seguimiento/i.test(f.name)), car=fs.find(f=>/cartera/i.test(f.name)&&f!==act), his=fs.find(f=>f!==act&&/hist[oó]ric|por_asesor|enero/i.test(f.name));
     if(!act)throw new Error('En la carpeta no hay un Excel cuyo nombre contenga "seguimiento"');
-    const ocupado=playing||document.activeElement.matches('#view input,#view select');
+    const ocupado=playing||document.activeElement.matches('#view input:not([type=range]):not([type=checkbox]):not([type=radio])');
     if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');const f=await bajar(act);if(await load(f)){vistos.act=act.id+act.modifiedTime;await copia('put','act',{blob:f,name:f.name,ver:vistos.act,fecha:act.modifiedTime})}}
     if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){const f=await bajar(his);if(await loadHist(f)){vistos.his=his.id+his.modifiedTime;await copia('put','his',{blob:f,name:f.name,ver:vistos.his})}}
     if(!ocupado&&car&&M&&vistos.car!==car.id+car.modifiedTime){const f=await bajar(car);if(await loadCartera(f)){vistos.car=car.id+car.modifiedTime;await copia('put','car',{blob:f,name:f.name,ver:vistos.car})}}
-    if(M&&!ocupado)status(`${clave?'Conectado':'Drive conectado'} · datos del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
+    if(M&&!ocupado)status(`${clave?'Conectado':'Drive conectado'} · ventas hasta el ${dlabel(M.max)} · archivo del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
   }catch(e){console.error(e);status(e.message,true);if(SERV()&&!M)aviso('No fue posible cargar la información',e.message)}
-  finally{leyendo=false;if(token||clave)ciclo=setTimeout(sincronizar,60000)}
+  finally{leyendo=false;if(token||clave)ciclo=setTimeout(sincronizar,playing||document.activeElement.matches('#view input:not([type=range]):not([type=checkbox]):not([type=radio])')?10000:60000)}
 }
 $('#open').onclick=$('#open2').onclick=()=>token||clave?sincronizar():conectar(false);
 $('#salir').onclick=async()=>{const t=token;token='';clave='';store.set('clave','');clearTimeout(ciclo);store.set('tk',null);await copia('clear');if(t&&window.google)google.accounts.oauth2.revoke(t,()=>{});location.reload()};

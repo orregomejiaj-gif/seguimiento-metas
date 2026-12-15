@@ -405,6 +405,20 @@ function mini(data,key,title,fmt){
   <line x1="0" x2="${W}" y1="${H-B-prom/top*(H-B)}" y2="${H-B-prom/top*(H-B)}" class="le"/></svg></div>`;
 }
 
+
+/* cuánto hay que vender por día para cerrar al 85 / 100 / 120 % */
+function cardMetaDia(){
+  const s=scope(),ps=(UI.ar||UI.as?lineasVista(s.m).map(l=>({p:l.n,meta:l.meta,venta:l.venta,key:l.key})):bloques(s.m)).filter(p=>p.meta);
+  if(!s.meta||!ps.length)return '';
+  const T=[...new Set(Object.values(M.escala).flat().map(x=>x[0]).filter(Boolean))].sort((a,b)=>a-b),U=T.length?T:[.85,1,1.2];
+  const cells=(meta,venta)=>U.map(t=>{const req=t*meta,f=Math.max(req-venta,0),d=M.rest?f/M.rest:f;return f<=0?`<td class="ok"><b>✓ Alcanzado</b><small>vendido ${pct(venta/meta)}</small></td>`:`<td><b>${money(d)}</b><small>por día · falta ${short(f)}</small></td>`}).join('');
+  const fila=(n,meta,venta,extra='',tot=false)=>`<tr${tot?' class="tot"':''} ${extra}><td><b>${esc(n)}</b></td><td>${short(meta)}</td><td>${short(venta)} <small>(${pct(venta/meta)})</small></td><td>${money(M.trans?venta/M.trans:0)}</td>${cells(meta,venta)}</tr>`;
+  return `<div class="card"><h3>¿Cuánto hay que vender por día para cerrar al ${U.map(t=>Math.round(t*100)+'%').join(', ').replace(/, ([^,]*)$/,' o $1')}? <small>(${M.rest.toLocaleString('es-CO')} días hábiles restantes; se recalcula con cada actualización de la ejecución)</small></h3>
+  <div class="sc"><table class="tiers"><tr><th>${UI.ar||UI.as?'Asesor':'Área'}</th><th>Meta</th><th>Vendido</th><th>Llevamos por día</th>${U.map(t=>`<th>Para cerrar al ${Math.round(t*100)}%</th>`).join('')}</tr>
+  ${ps.map(p=>fila(p.p,p.meta,p.venta,p.key?'':`data-f="ar:${esc(p.p)}" style="cursor:pointer"`)).join('')}${ps.length>1?fila('Total',s.meta,s.venta,'',true):''}</table></div></div>`;
+}
+const vVamos=()=>vVamos0()+cardMetaDia();
+const vBrechas=()=>vBrechas0()+cardMetaDia();
 /* ========== ventas por día anterior y por semana ========== */
 const wkOf=f=>f-((new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7);
 const clsQ=q=>!isFinite(q)?'n':q>=1?'g':q>=M.amarillo?'y':'r';
@@ -776,7 +790,7 @@ function diferencia(s){
   ${D.map((d,i)=>`<rect x="${L+i*bw+3}" y="${v[i]>=0?mid-h(v[i]):mid}" width="${bw-6}" height="${h(v[i])}" rx="3" fill="${v[i]>=0?'#2a78d6':'#d03b3b'}"/><text x="${L+i*bw+bw/2}" y="${H-6}" text-anchor="middle">${dlabel(d.f).slice(0,2)}</text><rect class="hit" x="${L+i*bw}" y="0" width="${bw}" height="${H-18}" data-day="${d.f}" data-tip="${dlabel(d.f)}|${v[i]>=0?'Adelante':'Atrás'} ${money(Math.abs(v[i]))}|Acumulado real: ${money(d.av)}|Esperado: ${money(d.ae)}"/>`).join('')}</svg><div class="leg"><span style="background:#2a78d6"></span>Por encima de lo esperado <span style="background:#d03b3b"></span>Por debajo</div>`;
 }
 const excluir=s=>!UI.ar&&!UI.as?`<label class="chk"><input type="checkbox" id="sinSub" ${UI.sinSub?'checked':''}> Excluir del total los puntos sin meta</label>${alerts(s.m)}`:'';
-function vVamos(){
+function vVamos0(){
   const s=scope(),ls=lineasVista(s.m),ps=bloques(s.m),gap=s.venta-s.esp,rows=s.rows;
   const part=!UI.ar&&!UI.as?ps.map(p=>({n:p.p,v:p.venta,c:colorArea(p.p),f:'ar:'+p.p})):group(rows,r=>r.v).slice(0,6).map((x,i)=>({n:corto(x.k,28)||x.k,v:x.n,c:PAL[i],f:'mv:'+x.k}));
   return `<h3>Cómo vamos · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3><div class="hero">
@@ -816,7 +830,7 @@ function vProy(){
   <div class="card"><h3>Meta, venta y proyección ${porQue()}</h3>${agrupadas(bloques(s.m))}</div>
   <div class="card"><h3>Proyección por asesor <small>(línea negra: su meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.pp-a.pp),'proy','meta','Meta')}</div>`;
 }
-function vBrechas(){
+function vBrechas0(){
   const s=scope(),ls=lineasVista(s.m),ps=bloques(s.m).filter(p=>p.meta),ritmo=M.trans?s.venta/M.trans:0;
   const pares=ps.map(p=>({p:p.p,key:p.key,a:M.trans?p.venta/M.trans:0,b:p.dia})),mx=Math.max(...pares.flatMap(x=>[x.a,x.b]),1);
   const falt=ps.filter(p=>p.falta>0).sort((a,b)=>b.falta-a.falta);

@@ -1017,8 +1017,8 @@ function cartera(sin=[]){
   if(u('ft'))base=[...base].sort((x,y)=>y.total-x.total).slice(0,+UI.ft);
   return base.filter(c=>(!u('ce')||c.est===UI.ce)&&(!u('fm')||((c.mm[+UI.fm]?.n>0)===(UI.cmm!=='no')))&&(!u('cf')||(c.activos>=FREQ[UI.cf][1]&&c.activos<=FREQ[UI.cf][2]))&&(!u('fp')||c.rows.some(r=>r.d===UI.fp&&r.n>0)));
 }
-const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',va:'Asesor',ft:'Los que más compran',fp:'Producto'};
-const FSEC={meta:['ar','as','day','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc'],visitas:['va']};
+const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',kn:'Compra',va:'Asesor',ft:'Los que más compran',fp:'Producto'};
+const FSEC={meta:['ar','as','day','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc','kn'],visitas:['va']};
 function fTexto(k){
   const v=UI[k];
   if(k==='as')return M.lineas.find(l=>l.key===v)?.n||v;
@@ -1027,6 +1027,7 @@ function fTexto(k){
   if(k==='cf')return FREQ[v][0];
   if(k==='ke')return EDADES[v][0];
   if(k==='kc')return corte2(CAR.docs.find(d=>d.k===v)?.t||v,40);
+  if(k==='kn')return v==='si'?'Siguen comprando (últimos 60 días)':'Dejaron de comprar (más de 60 días)';
   if(k==='ka'||k==='kv'||k==='ks'||k==='va')return v;
   if(k==='ft')return 'Los '+v;
   return corto(v,40)&&(k==='mp'||k==='fp'||k==='mc'?corto(v,40):v);
@@ -1209,10 +1210,15 @@ async function loadCartera(file){
   catch(e){console.error(e);status('No se pudo leer la cartera: '+e.message,true);return false}
 }
 /* documentos con edad y filtros aplicados */
+let ULT=null,ULTK=null;
+function ultimaCompra(k){
+  const cl=clientes();if(ULTK!==cl){ULTK=cl;ULT=new Map(cl.map(c=>{let u=0;c.rows.forEach(r=>{if(r.n>0&&r.f>u)u=r.f});return [c.k,u]}))}
+  return ULT.get(k)||0;
+}
 function cdocs(sin=[]){
   const hoy=hoyS(),on=k=>UI[k]&&!sin.includes(k);
   return CAR.docs.map(d=>{const dias=d.vence?hoy-d.vence:0;return {...d,dias,ed:EDADES.findIndex(e=>dias>=e[1]&&dias<=e[2])}})
-    .filter(d=>(!on('ka')||d.a===UI.ka)&&(!on('kv')||d.v===UI.kv)&&(!on('ks')||d.e===UI.ks)&&(!on('ke')||(d.n>0&&d.ed===+UI.ke))&&(!on('kc')||d.k===UI.kc));
+    .filter(d=>(!on('ka')||d.a===UI.ka)&&(!on('kv')||d.v===UI.kv)&&(!on('ks')||d.e===UI.ks)&&(!on('ke')||(d.n>0&&d.ed===+UI.ke))&&(!on('kc')||d.k===UI.kc)&&(!on('kn')||((u=>u>0&&hoy-u<=60)(ultimaCompra(d.k))===(UI.kn==='si'))));
 }
 function cclientes(docs){
   const g=new Map();docs.forEach(d=>{let c=g.get(d.k);if(!c){c={k:d.k,t:d.t,deuda:0,favor:0,neto:0,nf:0,dias:0,v:{},tel:d.tel,ciu:d.ciu,docs:[]};g.set(d.k,c)}
@@ -1230,7 +1236,9 @@ function agrupa(docs,f){const g=new Map();docs.forEach(d=>{const k=f(d),o=g.get(
 const sinCar=()=>`<div class="card warn">${CAR?'':'Todavía no se ha cargado el archivo de cartera. Debe estar en la carpeta de Drive y llamarse <b>cartera</b>.'}</div>`;
 function kpisCartera(docs,cl){
   const pos=docs.filter(d=>d.n>0),deuda=sum(pos,d=>d.n),favor=sum(docs.filter(d=>d.n<0),d=>d.n),v180=sum(pos.filter(d=>d.dias>180),d=>d.n),deben=cl.filter(c=>c.neto>0);
-  return `<div class="hero">${kpi('Facturas pendientes de cobro',money(deuda),pos.length+' documentos','r')}${kpi('Saldos a favor / pagos sin cruzar','−'+money(-favor),'Restan a la cartera: revisar','y')}${kpi('Cartera neta',money(deuda+favor),'Lo que suma el archivo')}${kpi('Clientes que deben',deben.length,'Deben '+short(sum(deben,c=>c.neto))+' neto')}${kpi('Vencido hace más de 180 días',short(v180),deuda?pct(v180/deuda)+' de las facturas':'—','r')}</div>`;
+  const base=cclientes(cdocs(['kn'])).filter(c=>c.neto>0),sg=base.filter(c=>c.compra),dj=base.filter(c=>!c.compra),bt=(v,t,x)=>`<button data-f="kn:${v}" class="${UI.kn===v?'on':''}">${t} <b>${x.length}</b><small>${short(sum(x,c=>c.neto))}</small></button>`;
+  const selK=`<div class="card"><h3>¿Siguen comprando? <small>(clientes que deben, según su última compra en los últimos 60 días)</small></h3><div class="pills kcomp"><button data-x="kn" class="${UI.kn?'':'on'}">Todos <b>${base.length}</b><small>${short(sum(base,c=>c.neto))}</small></button>${bt('si','✓ Siguen comprando',sg)}${bt('no','Dejaron de comprar',dj)}</div></div>`;
+  return selK+`<div class="hero">${kpi('Facturas pendientes de cobro',money(deuda),pos.length+' documentos','r')}${kpi('Saldos a favor / pagos sin cruzar','−'+money(-favor),'Restan a la cartera: revisar','y')}${kpi('Cartera neta',money(deuda+favor),'Lo que suma el archivo')}${kpi('Clientes que deben',deben.length,'Deben '+short(sum(deben,c=>c.neto))+' neto')}${kpi('Vencido hace más de 180 días',short(v180),deuda?pct(v180/deuda)+' de las facturas':'—','r')}</div>`;
 }
 function vKres(){
   if(!CAR)return sinCar();

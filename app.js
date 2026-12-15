@@ -40,7 +40,7 @@ function parse(buf){
   const pv=label=>{const r=par.find(r=>String(r[7]||'').startsWith(label));return r?r[8]:null};
   const verde=pv('Verde')??1, amarillo=pv('Amarillo')??0.85;
   const hc=par.findIndex(r=>r[0]==='Punto / Cumplimiento');
-  const escala={};if(hc>=0){const th=par[hc].slice(1,5);for(let i=hc+1;i<par.length&&par[i][0]&&typeof par[i][1]==='number';i++)escala[par[i][0]]=th.map((t,j)=>[num(t),num(par[i][1+j])])}
+  const escala={};if(hc>=0){const th=par[hc].slice(1,5),fl=[];for(let i=hc+1;i<par.length&&par[i][0]&&typeof par[i][1]==='number';i++)fl.push(i);const vivos=[0,1,2,3].filter(j=>typeof th[j]==='number'&&fl.some(i=>typeof par[i][1+j]==='number'));for(const i of fl)escala[par[i][0]]=vivos.map(j=>[num(th[j]),num(par[i][1+j])])}
   let lider=null;const th=mt[1],pc=mt[2];
   if(th&&pc&&String(mt[0][12]||'').startsWith('Líder'))lider={punto:'Placa Centro',esc:[14,15,16,17,18].map(j=>[num(th[j]),num(pc[j])/100])};
   const festivos=par.slice(17).map(r=>r[0]).filter(v=>typeof v==='number');

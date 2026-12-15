@@ -137,3 +137,12 @@ table.dl{border-collapse:collapse;flex:1;min-width:300px}table.dl th{font-size:1
 @media(max-width:700px){table.dl th,table.dl td{padding:6px 4px;font-size:12px}table.dl .mini{width:44px;margin-right:4px}}
 .pills.kcomp button{display:inline-flex;flex-direction:column;align-items:flex-start;padding:8px 14px;border-radius:12px;gap:0}.pills.kcomp button b{font-size:18px}.pills.kcomp button small{color:var(--mut);font-size:11px}.pills.kcomp button.on{background:var(--acc);color:#fff}.pills.kcomp button.on small{color:#e6f4ee}
 .exp{background:#0f6b52;color:#fff;border:0;border-radius:10px;padding:8px 14px;font-weight:700;cursor:pointer}.mut{color:var(--mut);font-size:12px;margin:4px 0 8px}
+
+/* v26 línea de tiempo con partida y final */
+.tl{min-width:260px}.tl .tlh{display:block;color:var(--mut);font-size:11px;margin-top:2px}
+.dual{position:relative;height:30px;margin-top:4px;background:linear-gradient(to right,#dfe5e2 var(--a,0%),#2a78d6 var(--a,0%),#2a78d6 var(--b,100%),#dfe5e2 var(--b,100%)) center/100% 6px no-repeat;border-radius:3px}
+.dual input[type=range]{position:absolute;left:0;top:0;width:100%;height:30px;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.dual input[type=range]::-webkit-slider-runnable-track{background:transparent;height:30px}.dual input[type=range]::-moz-range-track{background:transparent}
+.dual input[type=range]::-webkit-slider-thumb{pointer-events:auto;-webkit-appearance:none;width:22px;height:22px;margin-top:4px;border-radius:50%;background:#fff;border:4px solid #2a78d6;cursor:pointer;box-shadow:0 1px 3px #0003}
+.dual input[type=range]::-moz-range-thumb{pointer-events:auto;width:14px;height:14px;border-radius:50%;background:#fff;border:4px solid #2a78d6;cursor:pointer}
+#gdes::-webkit-slider-thumb{border-color:#0f6b52}#gdes::-moz-range-thumb{border-color:#0f6b52}

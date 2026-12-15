@@ -261,7 +261,7 @@ function filtros(){
   const ds=M.days.filter(d=>d.f>=M.days[0].f&&d.f<=M.max);
   $('#gf').innerHTML=`<label>Área<select id="gar"><option value="">Todo el equipo</option>${opts(M.puntos.map(p=>p.p),UI.ar)}</select></label>
   <label>Asesor<select id="gas"><option value="">Todos</option>${M.lineas.filter(l=>!UI.ar||l.p===UI.ar).map(l=>`<option value="${esc(l.key)}" ${l.key===UI.as?'selected':''}>${esc(l.n)} · ${esc(l.p)}</option>`).join('')}</select></label>
-  <label class="grow">Línea de tiempo: <b id="dlb">${dlabel(M.corte)}</b><input type="range" id="gday" min="0" max="${ds.length-1}" value="${ds.findIndex(d=>d.f===M.corte)}"></label>
+  <div class="grow tl"><div>Línea de tiempo · <b id="dlb"></b></div><div class="dual" id="dual"><input type="range" id="gdes" min="0" max="${ds.length-1}" value="0" aria-label="Día de partida"><input type="range" id="gday" min="0" max="${ds.length-1}" value="${ds.findIndex(d=>d.f===M.corte)}" aria-label="Día final"></div><small class="tlh">Mueva la bolita izquierda para el día de partida y la derecha para el día final.</small></div>
   <button id="play">${playing?'❚❚ Pausar':'▶ Reproducir mes'}</button><button id="clear">Limpiar filtros</button>`;
 }
 const MESL=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
@@ -444,12 +444,13 @@ function vAyer(){
   const s=scope(),ws=workdays();
   if(!ws.length)return '<div class="card">Sin días hábiles en el período.</div>';
   let ae=0,av=0;
-  const data=ws.map((d,i)=>{const st=dayStats(s.rows,d.f),md=s.meta*d.w/M.total;ae+=md;av+=st.n;return {...st,md,w:d.w,ae,av,q:md?st.n/md:NaN}}).map((d,i,a)=>({...d,ant:a[i-1]}));
+  const data=ws.map((d,i)=>{const st=dayStats(s.rows,d.f),md=s.meta*d.w/M.total;ae+=md;av+=st.n;return {...st,md,w:d.w,ae,av,q:md?st.n/md:NaN}}).map((d,i,a)=>({...d,ant:a[i-1]})).filter(d=>d.f>=desdeF());
+  if(!data.length)return '<div class="card">Sin días hábiles en el período.</div>';
   const sel=data.find(d=>d.f===UI.dsel)||data.at(-1),ant=sel.ant;
   const dl=(k)=>{if(!ant||!ant[k])return 'Sin día anterior';const v=sel[k]/ant[k]-1;return (v>=0?'▲ ':'▼ ')+pct(Math.abs(v))+' vs '+dlabel(ant.f)};
   const rs=s.rows.filter(r=>r.f===sel.f),vsDia=sel.md?(sel.n>=sel.md?'Por encima en '+money(sel.n-sel.md):'Faltó '+money(sel.md-sel.n)):'Sin meta';
   const sinVenta=data.filter(d=>d.w>0&&d.n<=0).length;
-  return `<div class="kpis">${kpi((sel.f===data.at(-1).f?'Último día con ventas · ':'')+wd(sel.f)+' '+dlabel(sel.f),money(sel.n),dl('n'),clsQ(sel.q)==='n'?'':clsQ(sel.q))}${kpi('Meta de ese día',s.meta?money(sel.md):'—',s.meta?pct(sel.q)+' · '+vsDia:'Sin meta')}${kpi('Acumulado del mes a ese día',money(sel.av),s.meta?'Tocaba '+money(sel.ae)+' · '+(sel.av>=sel.ae?'+':'−')+short(Math.abs(sel.av-sel.ae)):'')}${kpi('Días sin ventas',sinVenta,'de '+data.length+' hábiles transcurridos',sinVenta?'r':'g')}</div>
+  return `<div class="kpis">${kpi((sel.f===data.at(-1).f?'Último día con ventas · ':'')+wd(sel.f)+' '+dlabel(sel.f),money(sel.n),dl('n'),clsQ(sel.q)==='n'?'':clsQ(sel.q))}${kpi('Meta de ese día',s.meta?money(sel.md):'—',s.meta?pct(sel.q)+' · '+vsDia:'Sin meta')}${kpi('Acumulado del mes a ese día',money(sel.av),s.meta?'Tocaba '+money(sel.ae)+' · '+(sel.av>=sel.ae?'+':'−')+short(Math.abs(sel.av-sel.ae)):'')}${kpi('Días sin ventas',sinVenta,'de '+data.length+' hábiles transcurridos',sinVenta?'r':'g')}${kpiPeriodo(s)}</div>
   <div class="card"><h3>Ventas de los días anteriores <small>(toque un día para ver su detalle)</small></h3><div class="sc"><table><tr><th>Día</th><th>Venta</th><th>Meta del día</th><th>Cumplió</th><th>Vs día anterior</th><th>Acumulado</th><th>Debía ir</th><th>Documentos</th><th>Clientes</th><th>Ticket</th></tr>
   ${[...data].reverse().map(d=>{const dv=d.ant&&d.ant.n?d.n/d.ant.n-1:NaN;return `<tr data-dsel="${d.f}" class="${d.f===sel.f?'sel':''}" style="cursor:pointer"><td><b>${wd(d.f)} ${dlabel(d.f)}</b></td><td>${money(d.n)}</td><td>${s.meta?money(d.md):'—'}</td><td>${s.meta?`<span class="b ${clsQ(d.q)}">${pct(d.q)}</span>`:'—'}</td><td>${isFinite(dv)?(dv>=0?'▲ ':'▼ ')+pct(Math.abs(dv)):'—'}</td><td>${short(d.av)}</td><td>${s.meta?short(d.ae):'—'}</td><td>${d.docs}</td><td>${d.cli}</td><td>${money(d.ticket)}</td></tr>`}).join('')}</table></div></div>
   <div class="card"><h3>Detalle de ${wd(sel.f)} ${dlabel(sel.f)}</h3><div class="kpis">${kpi('Venta',money(sel.n),dl('n'))}${kpi('Documentos',sel.docs,dl('docs'))}${kpi('Ticket promedio',money(sel.ticket),dl('ticket'))}${kpi('Devoluciones y notas',money(sel.dev),'del día')}</div>
@@ -467,7 +468,7 @@ function vSemanal(){
     ${s.meta?`<line x1="${x+4}" x2="${x+bw-4}" y1="${Y(w.meta)}" y2="${Y(w.meta)}" stroke="#17241f" stroke-width="2" stroke-dasharray="5 3"/>`:''}
     <text x="${x+bw/2}" y="${Math.max(y-5,24)}" text-anchor="middle" class="val">${w.est==='futura'?'':short(w.venta)}</text>${s.meta&&w.esp&&w.est!=='futura'?`<text x="${x+bw/2}" y="${Math.max(y-5,24)-13}" text-anchor="middle" style="font-size:10px;font-weight:700;fill:${cc}">${pct(q(w))}</text>`:''}<text x="${x+bw/2}" y="${H-18}" text-anchor="middle">Sem ${i+1}</text><text x="${x+bw/2}" y="${H-5}" text-anchor="middle" style="font-size:9px">${esc(dlabel(w.ini))}–${esc(dlabel(w.fin))}</text></g>`}).join('')}</svg>`;
   const dias=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'];
-  return `<div class="kpis">${kpi('Semana en curso · '+cur.lab,money(cur.venta),s.meta&&cur.esp?pct(q(cur))+' de lo que tocaba a hoy ('+money(cur.esp)+')':'Sin meta',s.meta?clsQ(q(cur)):'')}${kpi('Vs semana anterior',prev?(cur.venta>=prev.venta?'▲ ':'▼ ')+pct(Math.abs(prev.venta?cur.venta/prev.venta-1:0)):'—',prev?(cur.est==='cerrada'?'Semana completa':'Semana aún en curso')+' · anterior: '+short(prev.venta):'Primera semana')}${kpi('Mejor semana cerrada',best?short(best.venta):'—',best?best.lab:'Aún no hay semanas cerradas','g')}${kpi('Promedio semanal',full.length?short(prom):'—',full.length?'en '+full.length+' semanas cerradas':'')}</div>
+  return `<div class="kpis">${kpi('Semana en curso · '+cur.lab,money(cur.venta),s.meta&&cur.esp?pct(q(cur))+' de lo que tocaba a hoy ('+money(cur.esp)+')':'Sin meta',s.meta?clsQ(q(cur)):'')}${kpi('Vs semana anterior',prev?(cur.venta>=prev.venta?'▲ ':'▼ ')+pct(Math.abs(prev.venta?cur.venta/prev.venta-1:0)):'—',prev?(cur.est==='cerrada'?'Semana completa':'Semana aún en curso')+' · anterior: '+short(prev.venta):'Primera semana')}${kpi('Mejor semana cerrada',best?short(best.venta):'—',best?best.lab:'Aún no hay semanas cerradas','g')}${kpi('Promedio semanal',full.length?short(prom):'—',full.length?'en '+full.length+' semanas cerradas':'')}${kpiPeriodo(s)}</div>
   <div class="card"><h3>Venta por semana frente a la meta <small>(línea punteada = meta de la semana)</small></h3>${svg}</div>
   <div class="card"><h3>Mapa semana por semana <small>(cada cuadro es lo vendido ese día; el color es el cumplimiento de la meta del día)</small></h3><div class="sc"><table class="hm"><tr><th>Semana</th>${dias.map(d=>`<th>${d}</th>`).join('')}<th>Total</th></tr>
   ${W.map((w,i)=>`<tr><td><b>Sem ${i+1}</b><br><small>${esc(w.lab)}</small></td>${dias.map((_,j)=>{const d=w.porDia.find(x=>(wd(x.f))===dias[j]);if(!d)return '<td></td>';if(!d.past)return `<td class="hn">${d.w?'':'—'}</td>`;const qq=d.md?d.n/d.md:NaN;return `<td class="h${d.w===0&&d.n<=0?'n':d.n<=0?'k':clsQ(qq)}" data-dsel="${d.f}" style="cursor:pointer" title="${wd(d.f)} ${dlabel(d.f)}">${d.w===0&&d.n<=0?'—':celda(d.n)}</td>`}).join('')}<td><b>${short(w.venta)}</b></td></tr>`).join('')}</table></div><p><small>Negro = día hábil sin ventas. Gris = día que aún no llega.</small></p></div>
@@ -494,14 +495,14 @@ function vSemanas(){
   return plan+cards;
 }
 function vDiario(){
-  const s=scope(),data=workdays().map(d=>({...dayStats(s.rows,d.f),md:s.meta*d.w/M.total,w:d.w}));
+  const s=scope(),data=workdays().filter(d=>d.f>=desdeF()).map(d=>({...dayStats(s.rows,d.f),md:s.meta*d.w/M.total,w:d.w}));
   if(!data.length)return '<div class="card">Sin días hábiles en el período.</div>';
   const i=Math.max(data.findIndex(d=>d.f===UI.dsel),0),sel=data.some(d=>d.f===UI.dsel)?data[i]:data.at(-1),ant=data[data.indexOf(sel)-1];
   const delta=(k)=>{if(!ant||!ant[k])return 'Sin día anterior';const v=sel[k]/ant[k]-1;return (v>=0?'▲ ':'▼ ')+pct(Math.abs(v))+' vs '+dlabel(ant.f)};
   const rs=s.rows.filter(r=>r.f===sel.f),best=[...data].sort((a,b)=>b.n-a.n)[0],worst=[...data].sort((a,b)=>a.n-b.n)[0];
   const dows=['Lun','Mar','Mié','Jue','Vie','Sáb'].map(n=>{const a=data.filter(d=>wd(d.f)===n);return {n,v:a.length?sum(a,d=>d.n)/a.length:0,c:a.length}}).filter(x=>x.c),mx=Math.max(...dows.map(d=>d.v),1);
   const cum=data.filter(d=>d.md&&d.n>=d.md).length;
-  return `<div class="kpis">${kpi('Días que cumplieron',s.meta?cum+' de '+data.length:'—','Meta diaria '+short(s.meta/M.total))}${kpi('Mejor día',short(best.n),wd(best.f)+' '+dlabel(best.f),'g')}${kpi('Día más flojo',short(worst.n),wd(worst.f)+' '+dlabel(worst.f),'r')}${kpi('Devoluciones y notas',short(sum(data,d=>d.dev)),pct(sum(data,d=>d.dev)/(sum(data,d=>d.n+d.dev)||1))+' de la venta')}</div>
+  return `<div class="kpis">${kpi('Días que cumplieron',s.meta?cum+' de '+data.length:'—','Meta diaria '+short(s.meta/M.total))}${kpi('Mejor día',short(best.n),wd(best.f)+' '+dlabel(best.f),'g')}${kpi('Día más flojo',short(worst.n),wd(worst.f)+' '+dlabel(worst.f),'r')}${kpi('Devoluciones y notas',short(sum(data,d=>d.dev)),pct(sum(data,d=>d.dev)/(sum(data,d=>d.n+d.dev)||1))+' de la venta')}${kpiPeriodo(s)}</div>
   <div class="card"><h3>Semáforo por día <small>(clic para abrir el día)</small></h3><div class="cal">${data.map(d=>{const q=d.md?d.n/d.md:NaN,c=!d.md?'n':q>=1?'g':q>=M.amarillo?'y':'r';return `<button class="${c} ${d.f===sel.f?'on':''}" data-dsel="${d.f}"><small>${wd(d.f)} ${dlabel(d.f)}</small><b>${short(d.n)}</b><em>${d.md?pct(q):'—'}</em></button>`}).join('')}</div></div>
   <div class="grid2">${mini(data,'n','Venta',short)}${mini(data,'docs','Documentos',v=>v.toLocaleString('es-CO',{maximumFractionDigits:0}))}${mini(data,'ticket','Ticket promedio',short)}${mini(data,'cli','Clientes',v=>v.toLocaleString('es-CO',{maximumFractionDigits:0}))}</div>
   <div class="card"><h3>Detalle de ${wd(sel.f)} ${dlabel(sel.f)}</h3><div class="kpis">${kpi('Venta',money(sel.n),delta('n'))}${kpi('Documentos',sel.docs,delta('docs'))}${kpi('Ticket promedio',money(sel.ticket),delta('ticket'))}${kpi('Líneas por documento',sel.lpd.toFixed(1),delta('lpd'))}</div>
@@ -521,7 +522,7 @@ document.addEventListener('change',e=>{if(e.target.id==='cat'){UI.cat=e.target.v
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-tab],[data-punto],[data-line],[data-day],[data-per],[data-sel],[data-close],#csvq,#csvm,#reset,#play,#clear');if(!t)return;
   if(t.id==='play'){play();return}
-  if(t.id==='clear'){stop();FSEC[seccion(UI.tab)].forEach(quitar);UI.ar=UI.as=UI.estado=UI.cat=UI.kq=UI.cq='';UI.day=null;UI.sel=null;UI.sinSub=UI.csin=false;UI.sev=UI.extra=UI.cp=UI.kp=0;UI.q={punto:'',vend:'',texto:'',desde:'',hasta:'',grupo:'cliente'};render();return}
+  if(t.id==='clear'){stop();FSEC[seccion(UI.tab)].forEach(quitar);UI.ar=UI.as=UI.estado=UI.cat=UI.kq=UI.cq='';UI.day=null;UI.des='';UI.sel=null;UI.sinSub=UI.csin=false;UI.sev=UI.extra=UI.cp=UI.kp=0;UI.q={punto:'',vend:'',texto:'',desde:'',hasta:'',grupo:'cliente'};render();return}
   if(t.dataset.line){const l=M.lineas.find(x=>x.key===t.dataset.line);UI.ar=l.p;UI.as=l.key;ir('vamos');UI.ar=l.p;UI.as=l.key;render();scrollTo(0,0);return}
   if(t.dataset.day){stop();UI.day=+t.dataset.day;render();return}
   if(t.dataset.per){UI.per=t.dataset.per;render();return}
@@ -535,7 +536,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const t=e.target;
-  if(t.id==='gday'){stop();const d=M.days.filter(d=>d.f<=M.max)[+t.value];UI.day=d.f===M.max?null:d.f;render(true);$('#dlb').textContent=dlabel(d.f);return}
+  if(t.id==='gday'){stop();const ds=M.days.filter(d=>d.f<=M.max),d=ds[+t.value];UI.day=d.f===M.max?null:d.f;if(UI.des&&UI.des>d.f)UI.des=d.f<=ds[0].f?'':d.f;render(true);return}
+  if(t.id==='gdes'){stop();const ds=M.days.filter(d=>d.f<=M.max),i=Math.min(+t.value,Math.max(ds.findIndex(d=>d.f===M.corte),0));UI.des=i?ds[i].f:'';render(true);return}
   if(t.id==='extra'){UI.extra=+t.value;$('#sim2').innerHTML=extraHTML();return}
   if(t.id.startsWith('q_')){UI.q[t.id.slice(2)]=t.value;$('#qres').innerHTML=qResult()}
   else if(t.dataset.sim){const v=t.value===''?undefined:Math.max(+t.value,0);if(v===undefined)delete UI.sim[t.dataset.sim];else UI.sim[t.dataset.sim]=v;store.set('sim',UI.sim);$('#sim').innerHTML=simSummary()}
@@ -806,7 +808,8 @@ function vVamos0(){
   return `<h3>Cómo vamos · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3><div class="hero">
   ${kpi('Vendido',money(s.venta),s.meta?'Meta del mes '+money(s.meta):'Sin meta asignada')}
   ${kpi('Avance de la meta',s.meta?pct(s.av):'—',s.meta?(gap>=0?'▲ Adelante ':'▼ Atrás ')+money(Math.abs(gap))+' frente a lo esperado':'')}
-  ${kpi('Clientes atendidos',new Set(rows.map(r=>r.t)).size.toLocaleString('es-CO'),new Set(rows.map(r=>r.doc)).size.toLocaleString('es-CO')+' documentos')}</div>
+  ${kpi('Clientes atendidos',new Set(rows.map(r=>r.t)).size.toLocaleString('es-CO'),new Set(rows.map(r=>r.doc)).size.toLocaleString('es-CO')+' documentos')}
+  ${kpiPeriodo(s)}</div>
   <div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card clic" ${atr(p)}><h3>${esc(p.p)}</h3>${gauge(p)}</div>`).join('')}</div>
   <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>${!UI.ar&&!UI.as?'Participación por área':'Participación por vendedor'}</h3>${dona(part,'venta',!UI.ar&&!UI.as?'Área':'Vendedor')}</div></div>
   <div class="card"><h3>Avance por asesor <small>(línea negra: dónde debería ir · punteada: meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.venta-a.venta))}</div>
@@ -1024,12 +1027,13 @@ function cartera(sin=[]){
   if(u('ft'))base=[...base].sort((x,y)=>y.total-x.total).slice(0,+UI.ft);
   return base.filter(c=>(!u('ce')||c.est===UI.ce)&&(!u('fm')||((c.mm[+UI.fm]?.n>0)===(UI.cmm!=='no')))&&(!u('cf')||(c.activos>=FREQ[UI.cf][1]&&c.activos<=FREQ[UI.cf][2]))&&(!u('fp')||c.rows.some(r=>r.d===UI.fp&&r.n>0)));
 }
-const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',kn:'Compra',va:'Asesor',ft:'Los que más compran',fp:'Producto'};
-const FSEC={meta:['ar','as','day','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc','kn'],visitas:['va']};
+const FNOM={ar:'Área',as:'Asesor',day:'Corte',mv:'Vendedor',mp:'Producto',mc:'Cliente',ce:'Estado',fm:'Mes',cf:'Frecuencia',ka:'Área',kv:'Vendedor',ke:'Edad',ks:'Empresa',kc:'Cliente',kn:'Compra',va:'Asesor',ft:'Los que más compran',fp:'Producto',des:'Desde'};
+const FSEC={meta:['ar','as','day','des','mv','mp','mc'],clientes:['ar','as','ce','fm','cf','ft','fp'],comisiones:['ar','as','day'],cartera:['ka','kv','ke','ks','kc','kn'],visitas:['va']};
 function fTexto(k){
   const v=UI[k];
   if(k==='as')return M.lineas.find(l=>l.key===v)?.n||v;
   if(k==='day')return 'al '+dlabel(v);
+  if(k==='des')return dlabel(v);
   if(k==='fm')return (UI.cmm==='no'?'NO compraron en ':'compraron en ')+MES[+v];
   if(k==='cf')return FREQ[v][0];
   if(k==='ke')return EDADES[v][0];
@@ -1039,7 +1043,16 @@ function fTexto(k){
   if(k==='ft')return 'Los '+v;
   return corto(v,40)&&(k==='mp'||k==='fp'||k==='mc'?corto(v,40):v);
 }
-function pintarFiltros(){
+const desdeF=()=>{const a=M.days[0].f;return UI.des&&UI.des>a&&UI.des<=M.corte?UI.des:a};
+function rangoVenta(s){const d0=desdeF(),rows=s.rows.filter(r=>r.f>=d0&&r.f<=M.corte),v=sum(rows,r=>r.n),w=M.days.filter(d=>d.w>0&&d.f>=d0&&d.f<=M.corte);return {d0,v,n:w.length,prom:w.length?v/w.length:0,todo:d0===M.days[0].f&&M.corte===M.max}}
+function kpiPeriodo(s){const p=rangoVenta(s);return kpi('Total vendido · '+(p.todo?'todo el mes':'días seleccionados'),money(p.v),`Del ${dlabel(p.d0)} al ${dlabel(M.corte)} · ${p.n} ${p.n===1?'día hábil':'días hábiles'} · ${short(p.prom)} por día`+(s.meta?` · ${pct(p.v/s.meta)} de la meta`:''))}
+function sliderSync(){
+  const ds=M.days.filter(d=>d.f<=M.max),a=$('#gdes'),b=$('#gday');if(!a||!b)return;
+  const ie=Math.max(ds.findIndex(d=>d.f===M.corte),0),is=Math.min(Math.max(ds.findIndex(d=>d.f===desdeF()),0),ie),n=Math.max(ds.length-1,1);
+  a.value=is;b.value=ie;$('#dual').style.setProperty('--a',(is/n*100)+'%');$('#dual').style.setProperty('--b',(ie/n*100)+'%');
+  $('#dlb').textContent=is===ie?'Solo el '+dlabel(ds[ie].f):'Del '+dlabel(ds[is].f)+' al '+dlabel(ds[ie].f)+' · '+(ie-is+1)+' días';
+}
+function pintarFiltros(){sliderSync();
   const on=FSEC[seccion(UI.tab)].filter(hay);
   $('#chips').innerHTML=on.length?`<b>Filtrando:</b>${on.map(k=>`<button data-x="${k}">${FNOM[k]}: ${esc(fTexto(k))} <i>✕</i></button>`).join('')}<button class="todo" data-x="*">Quitar todos</button>`:'<span>👆 Toque cualquier gráfica, barra o fila para filtrar.</span>';
 }

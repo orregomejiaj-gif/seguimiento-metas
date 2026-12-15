@@ -234,12 +234,20 @@ function simSummary(){
   return `<div class="kpis">${kpi('Meta equipo',short(b.meta),'Oficial '+short(a.meta))}${kpi('Proyectado',pct(b.pp),'Oficial '+pct(a.pp),b.est[1])}${kpi('Requerido por día',short(b.dia),'Oficial '+short(a.dia))}</div>`;
 }
 function vMetas(){
-  const m=model(true);
-  return `<div class="card"><p><b>Simulador.</b> Cambie una meta para ver su efecto. No modifica el Excel: la meta oficial se cambia en la hoja <b>metas</b>, y al guardar, la plataforma la toma sola.</p>
-  ${hayMeta()?'<p class="nota">El filtro de producto, cliente o vendedor no aplica al simulador: las metas son por área y asesor.</p>':''}<button id="reset">Volver a metas oficiales</button> <button id="csvm">Exportar escenario</button></div>
-  <div id="sim">${simSummary()}</div>
-  <div class="card"><div class="sc"><table><tr><th>Punto</th><th>Asesor</th><th>Meta oficial</th><th>Meta simulada</th><th>Venta</th></tr>
-  ${lineasVista(m).map(l=>{const of=M.lineas.find(x=>x.key===l.key).meta;return `<tr><td>${esc(l.p)}</td><td>${esc(l.n)}</td><td>${money(of)}</td><td><input type="number" step="1000000" min="0" data-sim="${esc(l.key)}" value="${l.meta}"></td><td>${money(l.venta)}</td></tr>`}).join('')}</table></div></div>`;
+  const s=scope(),m=s.m,U=[1,1.2];
+  const celdas=(meta,venta)=>U.map(t=>{const req=t*meta,f=Math.max(req-venta,0),d=M.rest?f/M.rest:f;return f<=0?`<td class="ok"><b>✓ Alcanzado</b><small>vendido ${pct(venta/meta)}</small></td>`:`<td><b>${money(d)}</b><small>por día · falta ${short(f)}</small></td>`}).join('');
+  const fila=(n,meta,venta,attr='',tot=false)=>`<tr${tot?' class="tot"':''} ${attr}><td><b>${esc(n)}</b></td><td>${short(meta)}</td><td>${short(venta)} <small>(${pct(meta?venta/meta:0)})</small></td><td>${money(M.trans?venta/M.trans:0)}</td>${celdas(meta,venta)}</tr>`;
+  const cab=p=>`<tr><th>${p}</th><th>Meta</th><th>Vendido</th><th>Llevamos por día</th>${U.map(t=>`<th>Para cerrar al ${Math.round(t*100)}%</th>`).join('')}</tr>`;
+  const areas=bloques(m).filter(p=>p.meta),ls=lineasVista(m).filter(l=>l.meta&&!/vacante/i.test(l.n));
+  if(!s.meta)return '<div class="card">Sin meta asignada para esta selección.</div>';
+  const t100=M.rest?Math.max(s.meta-s.venta,0)/M.rest:0,t120=M.rest?Math.max(1.2*s.meta-s.venta,0)/M.rest:0;
+  const porArea=[...new Set(ls.map(l=>l.p))].map(p=>({p,ls:ls.filter(l=>l.p===p)}));
+  return `<h3>Meta diaria · ${esc(s.name)} · corte ${dlabel(M.corte)}</h3>
+  <div class="kpis">${kpi('Para cerrar al 100%',money(t100)+' por día','Faltan '+M.rest.toLocaleString('es-CO')+' días hábiles · hoy llevamos '+money(M.trans?s.venta/M.trans:0)+' por día')}${kpi('Para cerrar al 120%',money(t120)+' por día','Falta '+short(Math.max(1.2*s.meta-s.venta,0))+' para el 120%')}</div>
+  <div class="card"><h3>Cuánto hay que vender por día, por área <small>(se recalcula cada vez que se actualiza la ejecución)</small></h3><div class="sc"><table class="tiers">${cab(UI.ar||UI.as?'Asesor':'Área')}
+  ${(UI.ar||UI.as?ls.map(l=>({p:l.n,meta:l.meta,venta:l.venta})):areas).map(p=>fila(p.p,p.meta,p.venta,UI.ar||UI.as?'':`data-f="ar:${esc(p.p)}" style="cursor:pointer"`)).join('')}${fila('Total',s.meta,s.venta,'',true)}</table></div></div>
+  ${UI.ar||UI.as?'':porArea.map(a=>`<div class="card area" style="--c:${colorArea(a.p)}"><h3>${esc(a.p)} <small>por asesor</small></h3><div class="sc"><table class="tiers">${cab('Asesor')}${a.ls.map(l=>fila(l.n,l.meta,l.venta)).join('')}</table></div></div>`).join('')}
+  <p class="nota">Los días hábiles cuentan el sábado como medio día y excluyen domingos y festivos.</p>`;
 }
 function csv(name,data){
   const safe=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
@@ -274,7 +282,7 @@ function render(keep){
   marcarSeleccion();
   graficasAnchas();
 }
-const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🧮 Simular metas'}],
+const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar'}],

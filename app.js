@@ -1251,7 +1251,8 @@ function vKres(){
   <div class="grid2"><div class="card"><h3>Edad de la deuda <small>(días desde el vencimiento, a hoy)</small></h3>${dona(edades,'por cobrar','Edad de la deuda')}</div><div class="card"><h3>Deuda por área</h3>${dona(areas,'por cobrar')}</div></div>
   <div class="grid2"><div class="card"><h3>Quiénes más deben <small>(clic para ver sus facturas)</small></h3>${filas(deben.map(c=>({k:c.k,label:c.t,n:c.neto,sub:c.nf+' facturas · hasta '+c.dias+' días'})),'kc','#d03b3b',10)}</div>
   <div class="card"><h3>Deuda por vendedor</h3>${filas(agrupa(cdocs(['kv']).filter(d=>d.n>0),d=>d.v),'kv','#104281',10)}</div></div>
-  <div class="card"><h3>Por empresa</h3>${filas(agrupa(cdocs(['ks']).filter(d=>d.n>0),d=>d.e),'ks','#2a78d6')}</div>`;
+  <div class="card"><h3>Por empresa</h3>${filas(agrupa(cdocs(['ks']).filter(d=>d.n>0),d=>d.e),'ks','#2a78d6')}</div>
+  ${cardClientesK()}`;
 }
 function detalleCliente(c){
   const d=[...c.docs].sort((a,b)=>a.vence-b.vence);
@@ -1265,11 +1266,15 @@ function tablaK(){
   return `<div class="sc"><table><tr><th>Cliente</th><th>Debe (neto)</th><th>Facturas</th><th>Días más antiguo</th><th>Vendedor</th><th>Última compra</th></tr>${cl.slice(UI.kp*PP,UI.kp*PP+PP).map(c=>`<tr data-f="kc:${esc(c.k)}" data-tip="${esc(c.t)}|${money(c.neto)}"><td><b>${esc(c.t)}</b></td><td>${money(c.neto)}</td><td>${c.nf}</td><td>${c.dias}</td><td>${esc(c.vend)}</td><td>${fecha(c.ult)}${c.compra?' <span class="b g">Sigue comprando</span>':''}</td></tr>`).join('')}</table></div>
   <div class="pag"><button data-kp="-1" ${UI.kp?'':'disabled'}>← Anterior</button><span>${cl.length} clientes · página ${UI.kp+1} de ${n}</span><button data-kp="1" ${UI.kp<n-1?'':'disabled'}>Siguiente →</button></div>`;
 }
+function cardClientesK(){
+  const n=buscarK(cclientes(cdocs())).filter(c=>c.neto>0||UI.kc).length,f=['ka','kv','ke','ks','kn','kc'].filter(hay).map(k=>FNOM[k]+': '+fTexto(k));
+  return `<div class="card" id="kcard"><h3>Clientes con deuda <small>(${f.length?'con los filtros aplicados':'todos'} · clic en una fila para ver sus facturas)</small></h3><p><input id="kq" type="search" placeholder="Buscar por nombre, NIT/cédula o vendedor" value="${esc(UI.kq||'')}" style="min-width:300px"> <button id="kcsv" class="exp">⬇ Exportar ${n} clientes (según filtros)</button></p>${f.length?`<p class="mut">Filtros: ${esc(f.join(' · '))}</p>`:''}<div id="ktabla">${tablaK()}</div></div>`;
+}
 function vKcli(){
   if(!CAR)return sinCar();
   const docs=cdocs(),cl=cclientes(docs);
   return `${kpisCartera(docs,cl)}${UI.kc&&cl[0]?detalleCliente(cl[0]):''}
-  <div class="card"><h3>Clientes con deuda <small>(clic en una fila para ver sus facturas)</small></h3><p><input id="kq" type="search" placeholder="Buscar por nombre, NIT/cédula o vendedor" value="${esc(UI.kq||'')}" style="min-width:300px"> <button id="kcsv">Exportar para gestión</button></p><div id="ktabla">${tablaK()}</div></div>`;
+  ${cardClientesK()}`;
 }
 function vKven(){
   if(!CAR)return sinCar();
@@ -1279,7 +1284,8 @@ function vKven(){
   return `${kpisCartera(docs,cl)}
   <div class="grid2"><div class="card"><h3>Facturas pendientes por vendedor</h3>${filas(l.map(o=>({k:o.v,n:o.deuda,sub:o.c.size+' clientes',c:AREACOL[o.a]})),'kv','#104281',15)}</div>
   <div class="card"><h3>Facturas pendientes por área</h3>${filas(agrupa(docs.filter(d=>d.n>0),d=>d.a).map(x=>({...x,c:AREACOL[x.k]})),'ka','#2a78d6')}</div></div>
-  <div class="card"><h3>Detalle por vendedor</h3><div class="sc"><table><tr><th>Vendedor</th><th>Área</th><th>Clientes</th><th>Facturas pendientes</th><th>Más de 180 días</th><th>Saldos a favor</th><th>Neto</th></tr>${l.map(o=>`<tr data-f="kv:${esc(o.v)}"><td>${esc(o.v)}</td><td>${esc(o.a)}</td><td>${o.c.size}</td><td>${money(o.deuda)}</td><td>${money(o.viejo)}</td><td>${money(o.favor)}</td><td><b>${money(o.deuda+o.favor)}</b></td></tr>`).join('')}</table></div></div>`;
+  <div class="card"><h3>Detalle por vendedor</h3><div class="sc"><table><tr><th>Vendedor</th><th>Área</th><th>Clientes</th><th>Facturas pendientes</th><th>Más de 180 días</th><th>Saldos a favor</th><th>Neto</th></tr>${l.map(o=>`<tr data-f="kv:${esc(o.v)}"><td>${esc(o.v)}</td><td>${esc(o.a)}</td><td>${o.c.size}</td><td>${money(o.deuda)}</td><td>${money(o.viejo)}</td><td>${money(o.favor)}</td><td><b>${money(o.deuda+o.favor)}</b></td></tr>`).join('')}</table></div></div>
+  ${cardClientesK()}`;
 }
 function vKrev(){
   if(!CAR)return sinCar();
@@ -1293,7 +1299,8 @@ function vKrev(){
 document.addEventListener('input',e=>{if(e.target.id==='kq'){UI.kq=e.target.value;UI.kp=0;$('#ktabla').innerHTML=tablaK()}});
 document.addEventListener('click',e=>{
   const p=e.target.closest('[data-kp]');if(p){UI.kp=(UI.kp||0)+ +p.dataset.kp;$('#ktabla').innerHTML=tablaK();return}
-  if(e.target.id==='kcsv')csv('cartera_para_gestion.csv',[['Cliente','NIT o cédula','Teléfono','Ciudad','Vendedor','Debe neto','Facturas','Días más antiguo','Última compra'],...buscarK(cclientes(cdocs())).filter(c=>c.neto>0).map(c=>[c.t,c.k,c.tel,c.ciu,c.vend,Math.round(c.neto),c.nf,c.dias,c.ult?fecha(c.ult):''])]);
+  if(e.target.id==='kcsv'){const f=['ka','kv','ke','ks','kn','kc'].filter(hay),cl=buscarK(cclientes(cdocs())).filter(c=>c.neto>0||UI.kc),slug=f.map(k=>String(UI[k]).replace(/[^A-Za-z0-9]+/g,'-').slice(0,18)).join('_');
+    csv('cartera'+(slug?'_'+slug:'')+'.csv',[['Cliente','NIT o cédula','Teléfono','Ciudad','Vendedor','Debe neto','Facturas','Días más antiguo','Última compra','¿Sigue comprando? (60 días)','Filtros aplicados'],...cl.map(c=>[c.t,c.k,c.tel,c.ciu,c.vend,Math.round(c.neto),c.nf,c.dias,c.ult?fecha(c.ult):'',c.compra?'Sí':'No',f.map(k=>FNOM[k]+': '+fTexto(k)).join(' | ')||'Ninguno'])])}
 });
 /* ========== visitas de asesores externos ========== */
 let VIS=null,visErr='',visCargando=false;

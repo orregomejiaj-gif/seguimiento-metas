@@ -937,10 +937,17 @@ function graficasCliente(c){
   return `<div class="grid2">${bar1('Cuánto compró cada mes (millones)',x=>x.n,v=>(v/1e6).toLocaleString('es-CO',{maximumFractionDigits:1}),'#2a78d6')}${bar1('Cuántas veces compró cada mes',x=>x.c,v=>v,'#1baf7a')}</div>`;
 }
 const volver=c=>`<p><button data-cli="">‹ Volver a la lista</button> <span class="b" style="background:${CCOL[c.est]}22">${c.est}</span></p>${graficasCliente(c)}${fichaCliente(c)}`;
+function carteraDe(c){
+  if(!CAR)return `<div class="card warn">🧾 <b>Cartera:</b> todavía no se ha cargado el archivo de cartera, por eso no se puede cruzar este cliente.</div>`;
+  const docs=cdocs(['ka','kv','ke','ks','kc','kn']).filter(d=>d.k===c.k),cl=cclientes(docs)[0];
+  if(!cl)return `<div class="card lect" style="--c:#1baf7a"><h3>🧾 Cartera de este cliente</h3><p><b>✓ Sin saldo en cartera.</b> No aparece con facturas pendientes en el archivo de cartera.</p></div>`;
+  const venc=sum(cl.docs.filter(d=>d.n>0&&d.dias>0),d=>d.n),est=cl.neto>0?(cl.dias>180?'Cartera vencida hace más de 180 días':cl.dias>0?'Tiene facturas vencidas':'Al día, con facturas por vencer'):'Saldo a favor del cliente';
+  return `<h3 style="margin:18px 0 6px">🧾 Cartera de este cliente · <span style="color:${cl.neto>0&&cl.dias>0?'#d03b3b':'#0f6b52'}">${est}</span></h3>${cl.neto>0?`<p>${cl.compra?'<span class="b g">Sigue comprando</span> compró en los últimos 60 días: se puede cobrar en la próxima venta.':'<span class="b r">Dejó de comprar</span> lleva más de 60 días sin comprar y tiene deuda: priorice la gestión de cobro.'} Vencido: <b>${money(venc)}</b>.</p>`:''}${detalleCliente(cl)}`;
+}
 function vBuscar(){
   if(!HS)return sinHist;
   const sel=UI.cli&&clientes().find(c=>c.k===UI.cli);
-  if(sel)return volver(sel);
+  if(sel)return volver(sel)+carteraDe(sel);
   return `${fuente()}<div class="card"><h3>Buscar y filtrar clientes</h3><div class="filters">${buscador()}</div>${chips(CEST.map(e=>e[0]),'Todos')}<div class="filters">
   <select data-cf="cmm">${o('si','Compraron en',UI.cmm||'si')}${o('no','NO compraron en',UI.cmm)}</select>
   <select data-cf="fm">${o('','cualquier mes',UI.fm)}${[...Array(nmes()).keys()].map(i=>o(i,MES[i],UI.fm)).join('')}</select>

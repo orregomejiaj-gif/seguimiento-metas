@@ -47,7 +47,8 @@ function parse(buf){
   const festivos=par.slice(17).map(r=>r[0]).filter(v=>typeof v==='number');
   const mesMeta=String(mt[0][1]||''),mesAviso=String(mt[0][2]||'');
   const xl={venta:num(tot[4])-subP.venta,meta:num(tot[2])-subP.meta,proy:num(tot[6])-subP.proy,com:num(panel[9]&&panel[9][5])};
-  return {festivos,mesMeta,mesAviso,all:rows.filter(r=>r.f<=corte),rows:rows.filter(r=>r.f<=corte),max:corte,days,corte,total,trans,rest:total-trans,puntos,lineas,verde,amarillo,escala,lider,xl,subV};
+  const metasHoja=(()=>{const k=wb.SheetNames.find(x=>x.trim().toLowerCase()==='metas');if(!k)return null;const r=XLSX.utils.sheet_to_json(wb.Sheets[k],{header:1,raw:true,defval:null});const hi=r.findIndex(x=>x[0]==='Área'&&x[1]==='Línea');if(hi<0)return null;const meses=r[hi].slice(2).map(x=>String(x||'').trim()).filter(Boolean);const filas=[];for(let i=hi+1;i<r.length;i++){const x=r[i];if(!x[0]||/^control/i.test(String(x[0]))||x[1]==='Diferencia')break;filas.push({p:String(x[0]).trim(),n:String(x[1]||'').trim(),v:meses.map((_,j)=>typeof x[2+j]==='number'?x[2+j]:null)})}return {meses,filas}})();
+  return {metasHoja,festivos,mesMeta,mesAviso,all:rows.filter(r=>r.f<=corte),rows:rows.filter(r=>r.f<=corte),max:corte,days,corte,total,trans,rest:total-trans,puntos,lineas,verde,amarillo,escala,lider,xl,subV};
 }
 
 /* ---------- cálculos ---------- */
@@ -279,11 +280,11 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,calidad:vCalidad,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
 }
-const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
+const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
@@ -1213,7 +1214,7 @@ async function pedir(params){
   const r=await fetch(SERV()+'?'+new URLSearchParams({k:clave,...params}));
   if(!r.ok)throw new Error('El servicio respondió '+r.status);
   const d=await r.json();
-  if(d.error){if(d.error==='clave'){store.set('clave','');await copia('clear');clave=''}throw new Error(d.error==='clave'?'El enlace no es válido o fue revocado. Pida el enlace actualizado.':'No encontré el archivo en la carpeta')}
+  if(d.error){if(d.error==='clave'){store.set('clave','');await copia('clear');clave='';YO=null;setTimeout(()=>pantallaLogin('Su sesión venció o el acceso fue revocado. Ingrese de nuevo.'))}throw new Error(d.error==='clave'?'Su sesión venció o el acceso fue revocado. Ingrese de nuevo.':'No encontré el archivo en la carpeta')}
   return d;
 }
 let token='', tokenClient=null, vistos={}, ciclo=null, leyendo=false;
@@ -1230,7 +1231,7 @@ async function arrancar(){
     status(`Datos guardados del ${new Date(a.fecha).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}.${SERV()?'':' Pulse Conectar Drive para actualizar.'}`)}
   if(SERV()){
     if((clave=claveEnlace())){status('Conectando…');sincronizar()}
-    else{status('Falta la clave de acceso');aviso('Abra el enlace completo','Para ver la información use el enlace completo que le compartieron.')}
+    else{status('Ingrese con su cédula y clave');pantallaLogin('')}
   }
   else if(s&&s.exp>Date.now()){token=s.t;conectado();sincronizar()}
 }
@@ -1462,7 +1463,7 @@ document.addEventListener('click',e=>{
 let YO=null,PROM=null,promCarg=false,promErr='',CIE=null,cieCarg=false,cieErr='',USR=null,ACC=null,usrCarg=false,usrErr='',RES=null,nuevaClave=null,pubMsg=null;
 const esAdmin=()=>!YO||YO.rol==='admin',esGestor=()=>!YO||YO.rol!=='asesor';
 const hoyBog=(mas=0)=>new Date(Date.now()+mas*864e5).toLocaleDateString('en-CA',{timeZone:'America/Bogota'});
-const ERRK={permiso:'Su acceso no permite esta acción',datos:'Revise los datos del formulario',clave:'Su clave ya no es válida',grande:'El resumen es demasiado grande',accion:'El servicio aún no está actualizado'};
+const ERRK={permiso:'Su acceso no permite esta acción',datos:'Revise los datos del formulario',clave:'Su clave ya no es válida',grande:'El resumen es demasiado grande',accion:'El servicio aún no está actualizado',existe:'Ya existe una persona con esa cédula',credenciales:'La clave actual no es correcta',corta:'La clave debe tener mínimo 6 caracteres',bloqueado:'Demasiados intentos. Espere 15 minutos.'};
 async function enviarK(d){
   const r=await fetch(SERV(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:clave,...d})});
   const j=await r.json();if(j.error)throw new Error(ERRK[j.error]||j.error);return j;
@@ -1472,7 +1473,7 @@ async function identificar(){
   if(YO||!clave||!SERV())return;
   const y=await pedir({accion:'yo'});
   if(!y.rol)return; // servicio anterior: se comporta como llave maestra
-  YO=y;
+  YO=y;try{$('#salir').title='Sesión de '+y.nombre}catch{}
   if(y.rol==='asesor'){document.body.classList.add('asesor');await copia('clear');M=null;CAR=null;HS=null}
 }
 async function modoAsesor(){
@@ -1511,17 +1512,17 @@ function vPromTabla(){
 function vPromesas(){
   if(!CAR)return sinCar();
   const l=PROM||[],h=hoyBog(),pend=l.filter(r=>r[8]==='Pendiente'),venc=pend.filter(r=>String(r[6])<h),cum=l.filter(r=>r[8]==='Cumplida'),inc=l.filter(r=>r[8]==='Incumplida');
-  return `<div class="hero">${kpi('Promesas pendientes',pend.length,short(sum(pend,r=>+r[5]))+' prometidos')}${kpi('Vencidas sin cerrar',venc.length,short(sum(venc,r=>+r[5])),venc.length?'r':'')}${kpi('Cumplidas',cum.length,short(sum(cum,r=>+r[5])))}${kpi('Nivel de cumplimiento',cum.length+inc.length?pct(cum.length/(cum.length+inc.length)):'—',inc.length+' incumplidas')}</div>${vPromForm()}${vPromTabla()}`;
+  return `<div class="hero">${kpi('Promesas pendientes',pend.length,short(sum(pend,r=>+r[5]))+' prometidos')}${kpi('Vencidas sin cerrar',venc.length,short(sum(venc,r=>+r[5])),venc.length?'r':'')}${kpi('Cumplidas',cum.length,short(sum(cum,r=>+r[5])))}${kpi('Nivel de cumplimiento',cum.length+inc.length?pct(cum.length/(cum.length+inc.length)):'—',inc.length+' incumplidas')}</div>${vPromForm()}${vPromTabla()}${vMiClave()}`;
 }
 /* ----- vista del asesor ----- */
 function vAsesor(){
   const r=RES&&RES.resumen;
-  if(!r)return `<div class="card warn"><h3>Hola, ${esc(YO.nombre)}</h3><p>Todavía no hay un resumen publicado para usted. Coordinación lo publica después de cada actualización.</p></div>${vPromForm()}${vPromTabla()}`;
+  if(!r)return `<div class="card warn"><h3>Hola, ${esc(YO.nombre)}</h3><p>Todavía no hay un resumen publicado para usted. Coordinación lo publica después de cada actualización.</p></div>${vPromForm()}${vPromTabla()}${vMiClave()}`;
   return `<div class="card"><h3>Hola, ${esc(YO.nombre)} <small>${esc(r.p)} · datos al ${esc(r.corte)}</small></h3></div>
   <div class="hero">${kpi('Su meta',short(r.meta),esc(r.p))}${kpi('Lleva vendido',short(r.venta),pct(r.av)+' de su meta')}${kpi('Proyección al cierre',short(r.proy),pct(r.pp)+' de su meta')}${kpi('Necesita por día',short(r.dia),r.rest+' días hábiles por delante')}</div>
   <div class="card"><h3>🗺️ Clientes para visitar</h3>${(r.plan||[]).length?`<div class="sc"><table><tr><th>#</th><th>Cliente</th><th>Por qué visitarlo</th><th>Compra al mes</th><th>Última visita</th></tr>${r.plan.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.t)}${x.tel?'<br><small>Tel. '+esc(x.tel)+'</small>':''}</td><td>${(x.m||[]).map(m=>`<div>${esc(m)}</div>`).join('')}</td><td>${short(x.prom)}</td><td>${x.dv==null?'Sin visita registrada':'hace '+x.dv+' d'}</td></tr>`).join('')}</table></div>`:'<p>No hay clientes priorizados por ahora.</p>'}</div>
   <div class="card"><h3>🧾 Sus clientes con deuda</h3>${(r.car||[]).length?`<div class="sc"><table><tr><th>Cliente</th><th>Debe</th><th>Días vencido</th><th>Teléfono</th></tr>${r.car.map(c=>`<tr><td>${esc(c.t)}</td><td>${money(c.neto)}</td><td>${c.dias>0?c.dias:'Al día'}</td><td>${esc(c.tel||'')}</td></tr>`).join('')}</table></div>`:'<p>Ninguno de sus clientes tiene deuda registrada.</p>'}</div>
-  ${vPromForm()}${vPromTabla()}`;
+  ${vPromForm()}${vPromTabla()}${vMiClave()}`;
 }
 /* ----- cierres de mes ----- */
 function mesCierre(){const v=ym(M.corte);return Math.floor(v/12)+'-'+String(v%12+1).padStart(2,'0')}
@@ -1548,21 +1549,7 @@ function vCierres(){
 }
 /* ----- accesos (solo administrador) ----- */
 function cargarUsr(){if(usrCarg)return;usrCarg=true;Promise.all([pedir({accion:'usuarios'}),pedir({accion:'accesos'})]).then(([u,a])=>{USR=u.usuarios||[];ACC=a.accesos||[];usrErr=''}).catch(e=>{usrErr=e.message}).finally(()=>{usrCarg=false;render(true)})}
-function enlacePersona(k){return enlaceBase()+'#k='+k}
-function vAccesos(){
-  if(!esAdmin())return `<div class="card warn"><p>Esta sección es solo para el administrador.</p></div>`;
-  if(usrErr)return `<div class="card warn"><p>No pude leer los accesos: ${esc(usrErr)} <button data-us="recargar">Reintentar</button></p></div>`;
-  if(!USR){cargarUsr();return `<div class="card"><p>Cargando accesos…</p></div>`}
-  const ls=model().lineas.filter(l=>l.meta&&!/vacante/i.test(l.n));
-  const nc=nuevaClave?`<div class="card lect" style="--c:#1baf7a"><h3>🔑 Enlace personal de ${esc(nuevaClave.nombre)}</h3><p>Se muestra <b>una sola vez</b>: la clave no queda guardada en ninguna parte, solo su huella. Entréguelo solo a esa persona.</p><p><input id="uenlace" readonly value="${esc(enlacePersona(nuevaClave.clave))}" style="width:100%"></p><p><button data-us="copiar">Copiar enlace</button> ${nuevaClave.tel?`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/57${esc(nuevaClave.tel.replace(/\D/g,'').replace(/^57/,''))}?text=${encodeURIComponent('Hola '+nuevaClave.nombre+', este es su enlace personal para ver su seguimiento de metas: '+enlacePersona(nuevaClave.clave)+' (no lo comparta)')}">💬 Enviar por WhatsApp</a>`:''} <button data-us="cerrar">Ya lo guardé</button></p></div>`:'';
-  return `${nc}<div class="card"><h3>🔐 Accesos por persona</h3><p><b>Administrador:</b> ve y gestiona todo. <b>Coordinación:</b> ve todo y guarda cierres y promesas. <b>Asesor:</b> solo ve su propio resumen, su plan de visitas, su cartera y sus promesas (el servidor no le entrega nada más).</p>
-  <div class="frm"><label>Nombre<input id="u-nom" maxlength="60"></label><label>Rol<select id="u-rol"><option value="asesor">Asesor</option><option value="coord">Coordinación</option><option value="admin">Administrador</option></select></label>
-  <label>Asesor en el Panel (solo asesores)<select id="u-ase"><option value="">—</option>${ls.map(l=>`<option value="${esc(l.key)}">${esc(l.n)} · ${esc(l.p)}</option>`).join('')}</select></label><label>WhatsApp (opcional)<input id="u-tel" inputmode="tel" placeholder="3001234567"></label></div>
-  <p><button data-us="crear" class="pri">Crear acceso</button> <span id="us-msg"></span></p></div>
-  <div class="card"><h3>Personas con acceso <small>(${USR.length})</small></h3>${USR.length?`<div class="sc"><table><tr><th>Nombre</th><th>Rol</th><th>Asesor</th><th>Estado</th><th>Último acceso</th><th></th></tr>${USR.map(u=>`<tr><td>${esc(u.nombre)}${u.tel?'<br><small>'+esc(u.tel)+'</small>':''}</td><td>${{admin:'Administrador',coord:'Coordinación',asesor:'Asesor'}[u.rol]||esc(u.rol)}</td><td>${esc((ls.find(l=>l.key===u.asesor)||{n:u.asesor}).n||'')}</td><td><span class="b ${u.activo?'g':'r'}">${u.activo?'Activo':'Desactivado'}</span></td><td>${esc(u.ultimo||'Nunca')}</td><td><button data-us="rotar" data-id="${esc(u.id)}">🔑 Nueva clave</button> <button data-us="${u.activo?'off':'on'}" data-id="${esc(u.id)}">${u.activo?'⏸ Desactivar':'▶ Activar'}</button></td></tr>`).join('')}</table></div>`:'<p>Aún no hay personas creadas. Mientras tanto sigue funcionando el enlace general.</p>'}</div>
-  <div class="card"><h3>📤 Resumen para los asesores</h3><p>Después de actualizar la información, publique el resumen: cada asesor verá solo lo suyo y puede avisarles por WhatsApp.</p><p><button data-pub="1" class="pri">Publicar resúmenes ahora</button> <span id="pub-msg"></span></p>${pubMsg||''}</div>
-  <div class="card"><h3>Últimos accesos</h3>${ACC&&ACC.length?`<div class="sc"><table><tr><th>Fecha</th><th>Persona</th><th>Rol</th></tr>${ACC.slice(0,30).map(a=>`<tr><td>${esc(a[0])}</td><td>${esc(a[2])}</td><td>${esc(a[3])}</td></tr>`).join('')}</table></div>`:'<p>Sin registros todavía.</p>'}</div>`;
-}
+const enlacePersona=k=>enlaceBase()+'#k='+k;
 function armarResumenes(){
   const pls=planVisitas(8),debt=new Map(),res={};
   if(CAR)cclientes(cdocs(['ka','kv','ke','ks','kc','kn'])).forEach(c=>{if(c.neto>0)debt.set(c.k,c)});
@@ -1607,15 +1594,166 @@ document.addEventListener('click',async e=>{
       if(a==='copiar'){const i=$('#uenlace');i.select();navigator.clipboard?.writeText(i.value).catch(()=>document.execCommand('copy'));b.textContent='Copiado ✓';return}
       if(a==='cerrar'){nuevaClave=null;return render(true)}
       if(a==='crear'){
-        const o={accion:'usuario_crear',nombre:$('#u-nom').value,rol:$('#u-rol').value,asesor:$('#u-ase').value,tel:$('#u-tel').value};
-        b.disabled=true;const r=await enviarK(o);nuevaClave={nombre:o.nombre,clave:r.clave,tel:o.tel};USR=null;return cargarUsr();
+        const o={accion:'usuario_crear',cedula:$('#u-ced').value,nombre:$('#u-nom').value,rol:$('#u-rol').value,asesor:$('#u-ase').value,tel:$('#u-tel').value};
+        b.disabled=true;const r=await enviarK(o);nuevaClave={nombre:o.nombre,ced:r.id,codigo:r.codigo,tel:o.tel};USR=null;return cargarUsr();
       }
       const u=(USR||[]).find(x=>x.id===b.dataset.id);if(!u)return;
       b.disabled=true;
-      if(a==='rotar'){const r=await enviarK({accion:'usuario_rotar',id:u.id});nuevaClave={nombre:u.nombre,clave:r.clave,tel:u.tel}}
+      if(a==='rotar'){const r=await enviarK({accion:'usuario_reset',id:u.id});nuevaClave={nombre:u.nombre,ced:u.id,codigo:r.codigo,tel:u.tel}}
       else await enviarK({accion:'usuario_editar',id:u.id,activo:a==='on'});
       USR=null;return cargarUsr();
     }
   }catch(x){b.disabled=false;msg(b.dataset.pm?'pm-msg':b.dataset.ci?'ci-msg':b.dataset.pub?'pub-msg':'us-msg',x.message,true)}
+});
+const nuevoAcc=()=>nuevaClave?`<div class="card lect" style="--c:#1baf7a"><h3>🔑 Acceso creado para ${esc(nuevaClave.nombre)}</h3><p>Entregue estos datos solo a esa persona. El código sirve <b>una sola vez</b> y no queda guardado en ninguna parte (solo su huella): con él la persona define su propia clave.</p>
+  <p><b>Usuario (cédula):</b> ${esc(nuevaClave.ced)} &nbsp; <b>Código de activación:</b> <span style="font-size:1.4em;letter-spacing:3px">${esc(nuevaClave.codigo)}</span></p>
+  <p>Debe entrar a <b>${esc(enlaceBase())}</b>, pulsar «Primera vez: activar mi cuenta», escribir su cédula, este código y elegir su clave.</p>
+  <p>${nuevaClave.tel?`<a class="btn" target="_blank" rel="noopener" href="https://wa.me/57${esc(nuevaClave.tel.replace(/\D/g,'').replace(/^57/,''))}?text=${encodeURIComponent('Hola '+nuevaClave.nombre+', ya tiene acceso a su seguimiento de metas. Ingrese a '+enlaceBase()+' > "Primera vez: activar mi cuenta". Su usuario es su cédula ('+nuevaClave.ced+') y su código de activación es '+nuevaClave.codigo+'. Allí elige su propia clave.')}">💬 Enviar por WhatsApp</a> `:''}<button data-us="cerrar">Ya lo entregué</button></p></div>`:'';
+function vMiClave(){
+  if(!YO||!YO.id||YO.id==='maestra')return '';
+  return `<div class="card"><h3>🔒 Cambiar mi clave</h3><div class="frm"><label>Clave actual<input id="mc-act" type="password" autocomplete="current-password"></label><label>Clave nueva (mínimo 6 caracteres)<input id="mc-nue" type="password" autocomplete="new-password"></label><label>Repetir clave nueva<input id="mc-rep" type="password" autocomplete="new-password"></label></div><p><button data-mc="1" class="pri">Cambiar clave</button> <span id="mc-msg"></span></p></div>`;
+}
+function vAccesos(){
+  if(!esAdmin())return `<div class="card warn"><p>Esta sección es solo para el administrador.</p></div>`;
+  if(usrErr)return `<div class="card warn"><p>No pude leer los accesos: ${esc(usrErr)} <button data-us="recargar">Reintentar</button></p></div>`;
+  if(!USR){cargarUsr();return `<div class="card"><p>Cargando accesos…</p></div>`}
+  const ls=model().lineas.filter(l=>l.meta&&!/vacante/i.test(l.n));
+  return `${nuevoAcc()}<div class="card"><h3>🔐 Accesos por persona</h3><p>El <b>usuario es la cédula</b> y la <b>clave la define cada persona</b> la primera vez, con un código de activación que usted le entrega. <b>Administrador:</b> ve y gestiona todo. <b>Coordinación:</b> ve todo y guarda cierres y promesas. <b>Asesor:</b> solo ve su resumen, su plan de visitas, su cartera y sus promesas (el servidor no le entrega nada más). Cinco intentos fallidos bloquean la cédula 15 minutos.</p>
+  <div class="frm"><label>Cédula (usuario)<input id="u-ced" inputmode="numeric" maxlength="15"></label><label>Nombre<input id="u-nom" maxlength="60"></label><label>Rol<select id="u-rol"><option value="asesor">Asesor</option><option value="coord">Coordinación</option><option value="admin">Administrador</option></select></label>
+  <label>Asesor en el Panel (solo asesores)<select id="u-ase"><option value="">—</option>${ls.map(l=>`<option value="${esc(l.key)}">${esc(l.n)} · ${esc(l.p)}</option>`).join('')}</select></label><label>WhatsApp (opcional)<input id="u-tel" inputmode="tel" placeholder="3001234567"></label></div>
+  <p><button data-us="crear" class="pri">Crear acceso</button> <span id="us-msg"></span></p></div>
+  <div class="card"><h3>Personas con acceso <small>(${USR.length})</small></h3>${USR.length?`<div class="sc"><table><tr><th>Cédula</th><th>Nombre</th><th>Rol</th><th>Asesor</th><th>Estado</th><th>Último acceso</th><th></th></tr>${USR.map(u=>`<tr><td>${esc(u.id)}</td><td>${esc(u.nombre)}${u.tel?'<br><small>'+esc(u.tel)+'</small>':''}</td><td>${{admin:'Administrador',coord:'Coordinación',asesor:'Asesor'}[u.rol]||esc(u.rol)}</td><td>${esc((ls.find(l=>l.key===u.asesor)||{n:u.asesor}).n||'')}</td><td><span class="b ${!u.activo?'r':u.pendiente?'y':'g'}">${!u.activo?'Desactivado':u.pendiente?'Pendiente de activar':'Activo'}</span></td><td>${esc(u.ultimo||'Nunca')}</td><td><button data-us="rotar" data-id="${esc(u.id)}">🔄 Restablecer clave</button> <button data-us="${u.activo?'off':'on'}" data-id="${esc(u.id)}">${u.activo?'⏸ Desactivar':'▶ Activar'}</button></td></tr>`).join('')}</table></div>`:'<p>Aún no hay personas creadas. Mientras tanto sigue funcionando el enlace general.</p>'}</div>
+  <div class="card"><h3>📤 Resumen para los asesores</h3><p>Después de actualizar la información, publique el resumen: cada asesor verá solo lo suyo y puede avisarles por WhatsApp.</p><p><button data-pub="1" class="pri">Publicar resúmenes ahora</button> <span id="pub-msg"></span></p>${pubMsg||''}</div>
+  <div class="card"><h3>Últimos accesos</h3>${ACC&&ACC.length?`<div class="sc"><table><tr><th>Fecha</th><th>Persona</th><th>Rol</th><th>Acción</th></tr>${ACC.slice(0,30).map(a=>`<tr><td>${esc(a[0])}</td><td>${esc(a[2])}</td><td>${esc(a[3])}</td><td>${esc(a[4])}</td></tr>`).join('')}</table></div>`:'<p>Sin registros todavía.</p>'}</div>${vMiClave()}`;
+}
+/* ----- ingreso con cédula y clave ----- */
+const ERRL={credenciales:'Cédula o clave incorrecta.',bloqueado:'Demasiados intentos fallidos. Espere 15 minutos.',pendiente:'Su cuenta aún no tiene clave: use «Primera vez: activar mi cuenta».',corta:'La clave debe tener mínimo 6 caracteres.',datos:'Revise los datos.'};
+function pantallaLogin(msg,activar){
+  $('#app').hidden=true;$('#empty').hidden=true;
+  let L=$('#login');if(!L){L=document.createElement('div');L.id='login';L.className='card';$('#empty').before(L)}
+  L.hidden=false;
+  L.innerHTML=activar?`<h3>Activar mi cuenta</h3><p>Escriba su cédula, el código de activación que le entregó la administración y elija su clave.</p>${msg?`<p style="color:#d03b3b">${esc(msg)}</p>`:''}
+  <div class="frm" style="max-width:460px"><label>Cédula<input id="lg-ced" inputmode="numeric" autocomplete="username"></label><label>Código de activación<input id="lg-cod" inputmode="numeric" autocomplete="off"></label><label>Elija su clave (mínimo 6 caracteres)<input id="lg-cla" type="password" autocomplete="new-password"></label><label>Repita su clave<input id="lg-rep" type="password" autocomplete="new-password"></label></div>
+  <p><button class="pri" data-lg="activar">Activar e ingresar</button> <a href="#" data-lg="volver">Volver</a></p>`
+  :`<h3>Ingrese a su seguimiento</h3>${msg?`<p style="color:#d03b3b">${esc(msg)}</p>`:'<p>Su usuario es su número de cédula.</p>'}
+  <div class="frm" style="max-width:460px"><label>Cédula (usuario)<input id="lg-ced" inputmode="numeric" autocomplete="username"></label><label>Clave<input id="lg-cla" type="password" autocomplete="current-password"></label></div>
+  <p><button class="pri" data-lg="entrar">Ingresar</button> <a href="#" data-lg="act">Primera vez: activar mi cuenta</a></p>`;
+  L.querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter')L.querySelector('button.pri').click()});
+}
+async function enviarPub(d){const r=await fetch(SERV(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)});return r.json()}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-lg],[data-mc]');if(!b)return;e.preventDefault();
+  if(b.dataset.mc){
+    const m=t=>{const s=$('#mc-msg');s.textContent=t;s.style.color='#d03b3b'};
+    try{
+      if($('#mc-nue').value!==$('#mc-rep').value)return m('Las claves nuevas no coinciden.');
+      b.disabled=true;const r=await enviarK({accion:'clave_cambiar',actual:$('#mc-act').value,nueva:$('#mc-nue').value});
+      store.set('clave',r.token);clave=r.token;const s=$('#mc-msg');s.textContent='Clave cambiada ✓';s.style.color='#0f6b52';$('#mc-act').value=$('#mc-nue').value=$('#mc-rep').value='';b.disabled=false;
+    }catch(x){b.disabled=false;m(x.message)}
+    return;
+  }
+  const a=b.dataset.lg;
+  if(a==='act')return pantallaLogin('',true);
+  if(a==='volver')return pantallaLogin('');
+  const ced=$('#lg-ced').value.replace(/\D/g,'');
+  try{
+    if(a==='activar'&&$('#lg-cla').value!==$('#lg-rep').value)return pantallaLogin('Las claves no coinciden.',true);
+    b.disabled=true;
+    const r=await enviarPub(a==='activar'?{accion:'activar',cedula:ced,codigo:$('#lg-cod').value,clave:$('#lg-cla').value}:{accion:'login',cedula:ced,clave:$('#lg-cla').value});
+    if(!r.ok){pantallaLogin(ERRL[r.error]||'No fue posible ingresar.',a==='activar');return}
+    store.set('clave',r.token);location.reload();
+  }catch(x){b.disabled=false;pantallaLogin('No hay conexión con el servicio. Intente de nuevo.',a==='activar')}
+});
+/* ----- carta de metas ----- */
+const CART={p:'0',m:'',cfg:Object.assign({empresa:'Distribuciones Johnson',lema:'Desde 1993',direccion:'',ciudad:'Medellín',firmante:'',cargoF:'Gerencia Comercial',escala:false,compromisos:[
+  'Alcanzar o superar la meta de ventas asignada para el mes, realizando seguimiento diario a su avance.',
+  'Brindar a sus clientes una atención oportuna y de calidad, cuidando la relación comercial de largo plazo.',
+  'Gestionar activamente la cartera de sus clientes, procurando que los pagos se realicen dentro de los plazos acordados.',
+  'Registrar de manera completa y oportuna sus visitas y gestiones comerciales en las herramientas dispuestas por la compañía.',
+  'Reactivar a los clientes que han dejado de comprar y desarrollar nuevos clientes.',
+  'Participar en las reuniones de seguimiento y comunicar con anticipación cualquier dificultad que afecte el cumplimiento.',
+  'Actuar con ética, transparencia y espíritu de trabajo en equipo.'].join('\n')},store.get('carta',{}))};
+function personasCarta(){
+  const h=M&&M.metasHoja;if(!h)return [];
+  const out=[];
+  h.filas.forEach(f=>{
+    const tot=/^total del punto/i.test(f.n),mm=f.n.match(/\(([^)]+)\)/);
+    if(tot){if(!mm)return;out.push({nombre:mm[1].replace(/\s*\(líder\)/i,'').trim(),area:f.p,cargo:'Responsable del punto de venta '+f.p,v:f.v,punto:null});return}
+    if(/vacante/i.test(f.n))return;
+    const lid=/\(líder\)/i.test(f.n),tp=h.filas.find(x=>x.p===f.p&&/^total del punto/i.test(x.n));
+    out.push({nombre:f.n.replace(/\s*\(líder\)/i,'').trim(),area:f.p,cargo:(lid?'Líder del equipo ':'Asesor comercial ')+'· '+f.p,v:f.v,punto:tp?tp.v:null});
+  });
+  return out.filter(p=>p.v.some(x=>x>0));
+}
+const MESES_ES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const fechaLarga=()=>{const d=new Date(new Date().toLocaleString('en-US',{timeZone:'America/Bogota'}));return d.getDate()+' de '+MESES_ES[d.getMonth()]+' de '+d.getFullYear()};
+const mayus=t=>t.charAt(0).toUpperCase()+t.slice(1);
+function cartaHTML(p,mi,c,logo){
+  const h=M.metasHoja,mes=h.meses[mi],meta=p.v[mi],actual=mes.toLowerCase()===MESES_ES[ym(M.corte)%12]+' '+Math.floor(ym(M.corte)/12);
+  const filas=[['Meta de ventas asignada a usted',money(meta)]];
+  if(p.punto&&p.punto[mi])filas.push(['Meta total del punto de venta '+p.area,money(p.punto[mi])]);
+  if(actual&&M.total){filas.push(['Días hábiles del mes',String(M.total)]);filas.push(['Venta diaria promedio requerida',money(meta/M.total)])}
+  const esc_=(M.escala[p.area]||[]).filter(([t,r])=>r>0);
+  const comp=c.compromisos.split('\n').map(s=>s.trim()).filter(Boolean);
+  return `<div class="carta"><div class="mem">${logo?`<img src="${logo}" alt="">`:''}<div><b>${esc(c.empresa)}</b><span>${esc(c.lema)}</span></div></div>
+  <p class="der">${esc(c.ciudad)}, ${fechaLarga()}</p>
+  <p>Señor(a)<br><b>${esc(p.nombre.toUpperCase())}</b><br>${esc(p.cargo)}<br>${esc(c.empresa)}<br>Ciudad</p>
+  <p><b>Asunto: Socialización de metas comerciales — ${esc(mayus(mes))}</b></p>
+  <p>Respetado(a) ${esc(p.nombre)}:</p>
+  <p>Reciba un cordial saludo. Con el propósito de mantener una comunicación clara y transparente sobre los objetivos de la compañía, nos permitimos socializar formalmente la meta de ventas asignada a usted para el mes de <b>${esc(mes)}</b>, la cual constituye el referente para el seguimiento de su gestión comercial durante el período.</p>
+  <table class="mt">${filas.map(f=>`<tr><td>${esc(f[0])}</td><td><b>${esc(f[1])}</b></td></tr>`).join('')}</table>
+  <p>Para el logro de este objetivo, la compañía espera de usted los siguientes compromisos:</p>
+  <ol>${comp.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
+  ${c.escala&&esc_.length?`<p>El reconocimiento por cumplimiento se liquidará conforme a la escala vigente para su área:</p><table class="mt"><tr><td><b>Cumplimiento de la meta</b></td><td><b>Reconocimiento sobre la venta</b></td></tr>${esc_.map(([t,r])=>`<tr><td>Desde el ${pct(t)}</td><td>${(r*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td></tr>`).join('')}</table>`:''}
+  <p>Su gestión es fundamental para alcanzar los resultados del período. Reiteramos nuestra disposición para acompañarle y apoyarle en lo que requiera, y agradecemos su compromiso y dedicación con la compañía.</p>
+  <p>Atentamente,</p><div class="fir"><span></span><b>${esc(c.firmante||'______________________')}</b><br>${esc(c.cargoF)}<br>${esc(c.empresa)}</div>
+  <div class="rec">Recibido y aceptado:<br><br>Firma: ______________________________ &nbsp; C.C.: ________________ &nbsp; Fecha: ____________</div>
+  <div class="pie">${esc(c.empresa)}${c.direccion?' · '+esc(c.direccion):''}</div></div>`;
+}
+const CSS_CARTA=`.carta{font:13px/1.5 Georgia,'Times New Roman',serif;color:#1d2733;background:#fff;padding:36px 48px;max-width:780px;margin:0 auto;box-sizing:border-box}.carta .mem{display:flex;align-items:center;gap:16px;border-bottom:3px solid #104281;padding-bottom:10px;margin-bottom:22px}.carta .mem img{height:64px}.carta .mem b{display:block;font-size:22px;color:#104281;letter-spacing:.5px}.carta .mem span{font-size:12px;color:#6b7785;font-style:italic}.carta .der{text-align:right}.carta p{margin:0 0 12px;text-align:justify}.carta ol{margin:0 0 12px;padding-left:22px}.carta li{margin-bottom:4px;text-align:justify}.carta table.mt{border-collapse:collapse;margin:4px 0 14px;width:100%}.carta .mt td{border:1px solid #b9c3cf;padding:6px 10px}.carta .mt tr td:first-child{background:#eef3f9;width:60%}.carta .fir{margin-top:34px}.carta .fir span{display:block;width:240px;border-top:1px solid #1d2733;margin-bottom:4px}.carta .rec{margin-top:26px;border:1px dashed #9aa6b4;padding:10px 12px;font-size:12px}.carta .pie{margin-top:22px;border-top:1px solid #b9c3cf;padding-top:6px;text-align:center;font-size:11px;color:#6b7785}`;
+let logoURL=null;
+async function logoData(){if(logoURL!==null)return logoURL;try{const b=await (await fetch('logo.jpg')).blob();logoURL=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)})}catch{logoURL=''}return logoURL}
+function leerCarta(){
+  const c=CART.cfg;['empresa','lema','direccion','ciudad','firmante','cargoF','compromisos'].forEach(k=>{const el=$('#ct-'+k);if(el)c[k]=el.value});const e=$('#ct-escala');if(e)c.escala=e.checked;store.set('carta',c);
+  CART.p=$('#ct-p').value;CART.m=$('#ct-m').value;
+}
+function seleccionCarta(){
+  const ps=personasCarta(),mes=+CART.m;
+  const lista=CART.p==='all'?ps.map((p,i)=>({p,i})).filter(x=>x.p.v[mes]>0):[{p:ps[+CART.p],i:+CART.p}].filter(x=>x.p&&x.p.v[mes]>0);
+  return lista.map(x=>x.p);
+}
+async function pintarCarta(){
+  leerCarta();const lg=await logoData(),sel=seleccionCarta(),box=$('#ct-prev');if(!box)return;
+  box.innerHTML=sel.length?`<style>${CSS_CARTA}</style>${cartaHTML(sel[0],+CART.m,CART.cfg,lg)}${sel.length>1?`<p class="np"><b>Se generarán ${sel.length} cartas</b> (una por persona, cada una en su hoja). Arriba ve la primera como muestra.</p>`:''}`:'<p>Esa persona no tiene meta asignada para el mes elegido.</p>';
+}
+function vCarta(){
+  const h=M.metasHoja;
+  if(!h)return `<div class="card warn"><h3>✉️ Carta de metas</h3><p>No encontré la hoja «metas» en el archivo de seguimiento, que es la fuente de las metas de cada persona.</p></div>`;
+  const ps=personasCarta(),c=CART.cfg;
+  if(!CART.m){const hoy=MESES_ES[ym(M.corte)%12]+' '+Math.floor(ym(M.corte)/12);const i=h.meses.findIndex(x=>x.toLowerCase()===hoy);CART.m=String(i>=0?i:0)}
+  setTimeout(pintarCarta,0);
+  return `<div class="card"><h3>✉️ Carta de metas del mes</h3><p>Genera una carta formal con membrete que socializa la meta de la persona elegida para el mes elegido, tomada de la hoja «metas», junto con los compromisos. Puede editar todo el texto antes de imprimir.</p>
+  <div class="frm" id="ct-form"><label>Persona<select id="ct-p"><option value="all" ${CART.p==='all'?'selected':''}>— Todo el equipo (una carta por persona) —</option>${ps.map((p,i)=>`<option value="${i}" ${String(i)===CART.p?'selected':''}>${esc(p.nombre)} · ${esc(p.area)}</option>`).join('')}</select></label>
+  <label>Mes<select id="ct-m">${h.meses.map((m,i)=>`<option value="${i}" ${String(i)===CART.m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
+  <label>Empresa (membrete)<input id="ct-empresa" value="${esc(c.empresa)}"></label><label>Lema<input id="ct-lema" value="${esc(c.lema)}"></label><label>Dirección / teléfono (pie, opcional)<input id="ct-direccion" value="${esc(c.direccion)}"></label><label>Ciudad<input id="ct-ciudad" value="${esc(c.ciudad)}"></label>
+  <label>Firma: nombre<input id="ct-firmante" value="${esc(c.firmante)}" placeholder="Nombre de quien firma"></label><label>Firma: cargo<input id="ct-cargoF" value="${esc(c.cargoF)}"></label></div>
+  <label style="display:block;margin:8px 0">Compromisos (uno por línea)<textarea id="ct-compromisos" rows="7" style="width:100%;padding:9px;border:1px solid #c7d0db;border-radius:8px;font:inherit">${esc(c.compromisos)}</textarea></label>
+  <label><input type="checkbox" id="ct-escala" ${c.escala?'checked':''}> Incluir la escala de reconocimiento (comisión) de su área</label>
+  <p><button class="pri" data-ct="imprimir">🖨️ Imprimir / guardar PDF</button> <button data-ct="word">⬇ Descargar para Word</button></p></div>
+  <div class="card"><div id="ct-prev" style="background:#e8edf3;padding:12px;border-radius:8px;overflow:auto"><p>Preparando la carta…</p></div></div>`;
+}
+document.addEventListener('input',e=>{if(e.target.closest('#ct-form,#ct-compromisos,#ct-escala'))pintarCarta()});
+document.addEventListener('change',e=>{if(e.target.closest('#ct-form,#ct-escala'))pintarCarta()});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-ct]');if(!b)return;
+  leerCarta();const lg=await logoData(),sel=seleccionCarta();if(!sel.length)return;
+  const cuerpo=sel.map(p=>cartaHTML(p,+CART.m,CART.cfg,lg)).join('<div style="page-break-after:always"></div>');
+  const doc=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Carta de metas</title><style>@page{size:letter;margin:14mm}body{margin:0}${CSS_CARTA}.carta{max-width:none;padding:0}</style></head><body>${cuerpo}</body></html>`;
+  if(b.dataset.ct==='word'){
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿',doc],{type:'application/msword'}));a.download='Carta de metas '+(sel.length>1?'equipo':sel[0].nombre)+' '+M.metasHoja.meses[+CART.m]+'.doc';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);return;
+  }
+  const f=document.createElement('iframe');f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';document.body.append(f);
+  f.contentDocument.open();f.contentDocument.write(doc);f.contentDocument.close();
+  setTimeout(()=>{f.contentWindow.focus();f.contentWindow.print();setTimeout(()=>f.remove(),60000)},400);
 });
 arrancar();

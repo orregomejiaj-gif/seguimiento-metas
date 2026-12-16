@@ -281,11 +281,11 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
 }
-const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
+const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',prod:'🏆 Productos',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
@@ -1136,6 +1136,42 @@ function vComp(){
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-cb],[data-cd],[data-cm]');if(!t)return;
   if(t.dataset.cb)UI.cb=t.dataset.cb;if(t.dataset.cd)UI.cd=t.dataset.cd;if(t.dataset.cm)UI.cm=t.dataset.cm;render(true)});
+
+/* ========== productos más vendidos y de mayor rotación por punto ========== */
+function vProd(){
+  if(!HS)return sinHist;
+  const own=duenos(),cm=ym(M.corte),pp=UI.pp||'mes',met=UI.pm||'valor',pq=UI.pq||'';
+  const dow=new Date(Math.round((M.corte-25569)*864e5)).getUTCDay(),lun=M.corte-((dow+6)%7);
+  const diasMes=[...new Set(M.rows.map(r=>r.f))].sort((a,b)=>b-a),dia=diasMes.includes(UI.pdia)?UI.pdia:M.corte;
+  const y0=cm-cm%12,per={dia:{r:[dia,dia],t:'Día '+fLarga(dia)},sem:{r:[lun,M.corte],t:'Semana del '+fLarga(lun)+' al '+fLarga(M.corte)},mes:{r:[ymIni(cm),M.corte],t:'Mes en curso ('+fLarga(ymIni(cm))+' al '+fLarga(M.corte)+')'},mant:{r:[ymIni(cm-1),ymFin(cm-1)],t:'Mes anterior completo'},sems:{r:[ymIni(cm-cm%6),M.corte],t:'Semestre en curso'},anio:{r:[ymIni(y0),M.corte],t:'Año en curso ('+fLarga(ymIni(y0))+' al '+fLarga(M.corte)+')'}}[pp]||{};
+  const [d0,d1]=per.r,g=new Map(),totP=new Map();
+  for(const r of todas()){
+    if(r.f<d0||r.f>d1)continue;const o=r.k?{a:r.a}:own.get(r.v),p=o?o.a:'Sin área actual';
+    if(p==='Subdistribución'||/domicilio/i.test(r.d))continue;
+    const code=(String(r.d).match(/^[A-Za-z]{1,3}\d+/)||[r.d])[0].toUpperCase(),key=p+'|'+code;
+    let x=g.get(key);if(!x)g.set(key,x={p,code,d:r.d,n:0,q:0,docs:new Set(),dias:new Set()});
+    x.n+=r.n;x.q+=r.q;if(r.n>0){x.docs.add(r.doc);x.dias.add(r.f)}totP.set(p,(totP.get(p)||0)+r.n)}
+  const porP=new Map();g.forEach(x=>{if(!porP.has(x.p))porP.set(x.p,[]);porP.get(x.p).push({...x,fac:x.docs.size,nd:x.dias.size})});
+  const diasHab=Math.max(1,dhw(d0,d1)),orden={valor:(a,b)=>b.n-a.n,unid:(a,b)=>b.q-a.q,rot:(a,b)=>b.fac-a.fac||b.nd-a.nd||b.n-a.n}[met];
+  const puntos=[...porP.keys()].filter(p=>!pq||p===pq).sort((a,b)=>(totP.get(b)||0)-(totP.get(a)||0));
+  const seg=(attr,opts,cur)=>`<span class="seg">${opts.map(([k,t])=>`<button class="${k===cur?'on':''}" data-${attr}="${k}">${t}</button>`).join('')}</span>`;
+  const todosP=[...porP.keys()].sort((a,b)=>(totP.get(b)||0)-(totP.get(a)||0));
+  const ctr=`<div class="card"><div class="pills" style="margin-bottom:8px"><b style="margin-right:6px">Período:</b>${seg('pp',[['dia','Un día'],['sem','Esta semana'],['mes','Este mes'],['mant','Mes anterior'],['sems','Semestre'],['anio','Año']],pp)}
+  ${pp==='dia'?`<select data-pdia style="margin-left:8px">${diasMes.map(f=>`<option value="${f}" ${f===dia?'selected':''}>${fLarga(f)}</option>`).join('')}</select>`:''}</div>
+  <div class="pills" style="margin-bottom:8px"><b style="margin-right:6px">Punto:</b>${seg('pq',[['','Todos'],...todosP.map(p=>[p,p])],pq)}</div>
+  <div class="pills" style="margin:0"><b style="margin-right:6px">Ordenar por:</b>${seg('pm',[['valor','Lo que más dinero deja'],['rot','Mayor rotación (más facturas)'],['unid','Más unidades']],met)}</div>
+  <p class="nota" style="margin:8px 0 0"><b>${per.t}</b>. <b>Rotación</b> = en cuántas facturas distintas se vendió el producto y en cuántos días hubo venta: lo que se vende todos los días y a muchos clientes rota más que lo que se vende en una sola factura grande. Las unidades no se pueden comparar entre productos distintos (metros, rollos, cajas). Incluye consumidor final; sin Subdistribución ni domicilios. Las devoluciones restan. En meses anteriores el punto es el actual del vendedor.</p></div>`;
+  if(!puntos.length)return ctr+'<div class="card"><h3>Sin ventas en este período</h3></div>';
+  const N=pq?30:10,card=p=>{const L=porP.get(p).filter(x=>x.n>0||x.fac>0).sort(orden),top=L.slice(0,N),mx=Math.max(...top.map(x=>met==='unid'?x.q:met==='rot'?x.fac:x.n),1),rot=[...L].sort((a,b)=>b.fac-a.fac||b.nd-a.nd||b.n-a.n)[0],mas=[...L].sort((a,b)=>b.n-a.n)[0],tp=totP.get(p)||0;
+    const val=x=>met==='unid'?x.q:met==='rot'?x.fac:x.n;
+    return `<div class="card area" style="--c:${colorArea(p)}"><h3>${esc(p)} <small>vendió ${short(tp)}</small></h3>
+    <p class="lee" style="margin:0 0 8px">${mas?`💰 Más vendido: <b>${esc(mas.d)}</b> (${short(mas.n)}).`:''} ${rot?`🔄 Mayor rotación: <b>${esc(rot.d)}</b> (${rot.fac} facturas en ${rot.nd} ${rot.nd===1?'día':'días'}).`:''}</p>
+    <div class="sc"><table class="dl"><tr><th>#</th><th>Producto</th><th>Vendido</th><th>% del punto</th><th>Unidades</th><th>Facturas</th><th>Días con venta</th></tr>${top.map((x,i)=>`<tr><td class="mut">${i+1}</td><td style="white-space:normal;min-width:180px">${esc(x.d)}</td><td><span class="mini"><div style="width:${Math.max(0,val(x))/mx*100}%;background:#104281"></div></span>${short(x.n)}</td><td>${tp>0?pct(x.n/tp):'—'}</td><td>${x.q.toLocaleString('es-CO',{maximumFractionDigits:1})}</td><td>${x.fac}</td><td>${x.nd}</td></tr>`).join('')}</table></div>${!pq&&L.length>N?`<p class="nota">Se muestran ${N} de ${L.length} productos. Elija el punto arriba para ver más.</p>`:''}</div>`};
+  return ctr+puntos.map(card).join('');
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-pp],[data-pq],[data-pm]');if(!t)return;
+  if(t.dataset.pp)UI.pp=t.dataset.pp;if('pq' in t.dataset)UI.pq=t.dataset.pq;if(t.dataset.pm)UI.pm=t.dataset.pm;render(true)});
+document.addEventListener('change',e=>{if('pdia' in e.target.dataset){UI.pdia=+e.target.value;render(true)}});
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){

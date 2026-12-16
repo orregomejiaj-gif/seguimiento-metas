@@ -281,12 +281,12 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,bprod:vBProd,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',prod:'🏆 Productos',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
-  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
+  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
   visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas'}]};
@@ -1172,6 +1172,54 @@ function vProd(){
 document.addEventListener('click',e=>{const t=e.target.closest('[data-pp],[data-pq],[data-pm]');if(!t)return;
   if(t.dataset.pp)UI.pp=t.dataset.pp;if('pq' in t.dataset)UI.pq=t.dataset.pq;if(t.dataset.pm)UI.pm=t.dataset.pm;render(true)});
 document.addEventListener('change',e=>{if('pdia' in e.target.dataset){UI.pdia=+e.target.value;render(true)}});
+
+/* ========== buscar un producto: quién lo compró y cuándo ========== */
+const sinAc=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function bpDatos(){
+  const own=duenos(),cm=ym(M.corte),y0=cm-cm%12,per=UI.bpp||'anio';
+  const [d0,d1]={anio:[ymIni(y0),M.corte],mes:[ymIni(cm),M.corte],mant:[ymIni(cm-1),ymFin(cm-1)],d90:[M.corte-89,M.corte],sems:[ymIni(cm-cm%6),M.corte]}[per]||[0,M.corte];
+  const w=sinAc(UI.bpq).split(/\s+/).filter(Boolean);
+  if(!w.length)return null;
+  const rs=[];
+  for(const r of todas()){
+    if(r.f<d0||r.f>d1)continue;const o=r.k?{a:r.a}:own.get(r.v),p=o?o.a:'Sin área actual';
+    if(p==='Subdistribución')continue;
+    const h=sinAc(r.d);if(!w.every(x=>h.includes(x)))continue;
+    rs.push({...r,p})}
+  return {rs,d0,d1};
+}
+function bpHtml(){
+  const D=bpDatos();
+  if(!D)return '<div class="card"><p class="lee">Escriba arriba el nombre o el código del producto (por ejemplo <i>soga fique</i>, <i>melamina carvalo</i> o <i>C014</i>). Puede escribir varias palabras en cualquier orden.</p></div>';
+  const {rs}=D;if(!rs.length)return '<div class="card"><h3>No se encontró ese producto en el período elegido</h3><p class="nota">Pruebe con menos palabras, sin tildes, o cambie el período a «Todo el año».</p></div>';
+  const prods=new Map(),cli=new Map();
+  for(const r of rs){
+    const code=(String(r.d).match(/^[A-Za-z]{1,3}\d+/)||[r.d])[0].toUpperCase();
+    let x=prods.get(code);if(!x)prods.set(code,x={code,d:r.d,n:0,q:0,c:new Set()});x.n+=r.n;x.q+=r.q;x.c.add(r.t);
+    let c=cli.get(r.t);if(!c)cli.set(r.t,c={t:r.t,n:0,q:0,docs:new Set(),ult:0,pri:1e9,ps:new Set(),v:new Set()});
+    c.n+=r.n;c.q+=r.q;if(r.n>0){c.docs.add(r.doc);c.ult=Math.max(c.ult,r.f);c.pri=Math.min(c.pri,r.f)}c.ps.add(r.p);c.v.add(r.v)}
+  const PL=[...prods.values()].sort((a,b)=>b.n-a.n),CL=[...cli.values()].filter(c=>c.docs.size).sort((a,b)=>b.ult-a.ult||b.n-a.n);
+  const dev=rs.filter(r=>r.n<0).length,tot=sum(rs,r=>r.n),q=x=>x.toLocaleString('es-CO',{maximumFractionDigits:1});
+  const det=[...rs].sort((a,b)=>b.f-a.f||String(a.doc).localeCompare(String(b.doc))),MAXD=300;
+  return `<div class="kpis">${kpi('Vendido',money(tot),'neto del período')}${kpi('Clientes que lo compraron',CL.length,'')}${kpi('Facturas',new Set(rs.filter(r=>r.n>0).map(r=>r.doc)).size,dev?dev+' devolución(es) restan':'')}${kpi('Última compra',CL.length?fLarga(Math.max(...CL.map(c=>c.ult))):'—',CL.length?esc(CL.sort((a,b)=>b.ult-a.ult)[0].t):'')}</div>
+  ${PL.length>1?`<div class="card"><h3>Productos que coinciden <small>(${PL.length} · toque uno para ver solo ese)</small></h3><div class="sc"><table class="dl"><tr><th>Producto</th><th>Vendido</th><th>Unidades</th><th>Clientes</th></tr>${PL.slice(0,15).map(p=>`<tr data-bpq="${esc(p.code)}" style="cursor:pointer"><td style="white-space:normal">${esc(p.d)}</td><td>${short(p.n)}</td><td>${q(p.q)}</td><td>${p.c.size}</td></tr>`).join('')}</table></div>${PL.length>15?`<p class="nota">Se muestran 15 de ${PL.length}. Escriba más palabras para afinar.</p>`:''}</div>`:`<p class="lee" style="margin:6px 2px"><b>${esc(PL[0].d)}</b></p>`}
+  <div class="card"><h3>Quién lo compró <small>(del más reciente al más antiguo)</small></h3><div class="sc"><table class="dl"><tr><th>Cliente</th><th>Última compra</th><th>Primera compra</th><th>Facturas</th><th>Unidades</th><th>Vendido</th><th>Punto</th></tr>${CL.slice(0,60).map(c=>`<tr><td style="white-space:normal;min-width:160px">${esc(c.t)}</td><td>${fLarga(c.ult)}</td><td>${fLarga(c.pri)}</td><td>${c.docs.size}</td><td>${q(c.q)}</td><td>${short(c.n)}</td><td>${esc([...c.ps].join(', '))}</td></tr>`).join('')}</table></div>${CL.length>60?`<p class="nota">Se muestran 60 de ${CL.length} clientes. Descargue el CSV para ver todos.</p>`:''}</div>
+  <div class="card"><h3>Detalle de cada compra <small>(${det.length.toLocaleString('es-CO')} líneas${det.length>MAXD?' · se muestran las '+MAXD+' más recientes':''})</small></h3><div class="sc"><table class="dl"><tr><th>Fecha</th><th>Factura</th><th>Cliente</th><th>Producto</th><th>Cant.</th><th>Valor</th><th>Vendedor</th></tr>${det.slice(0,MAXD).map(r=>`<tr${r.n<0?' class="neg"':''}><td>${fLarga(r.f)}</td><td>${esc(r.doc)}</td><td style="white-space:normal;min-width:150px">${esc(r.t)}</td><td style="white-space:normal;min-width:150px">${esc(r.d)}</td><td>${q(r.q)}</td><td>${r.n<0?'−'+short(-r.n):short(r.n)}</td><td>${esc(r.v)}</td></tr>`).join('')}</table></div></div>`;
+}
+function vBProd(){
+  if(!HS)return sinHist;
+  const op=[['anio','Todo el año'],['sems','Este semestre'],['d90','Últimos 90 días'],['mant','Mes anterior'],['mes','Este mes']],per=UI.bpp||'anio';
+  return `<div class="filters"><input id="bpq" type="search" placeholder="Nombre o código del producto (ej. soga fique, C014)" value="${esc(UI.bpq||'')}" autocomplete="off">
+  <select id="bpp">${op.map(([k,t])=>`<option value="${k}" ${k===per?'selected':''}>${t}</option>`).join('')}</select><button id="bpcsv">Exportar CSV</button></div>
+  <p class="nota" style="margin:4px 2px 8px">Busca en todas las ventas desde enero hasta el corte (${fLarga(M.corte)}), incluido consumidor final. Sin Subdistribución. Las devoluciones aparecen en negativo.</p><div id="bpres">${bpHtml()}</div>`;
+}
+(()=>{let tm;
+  document.addEventListener('input',e=>{if(e.target.id!=='bpq')return;UI.bpq=e.target.value;clearTimeout(tm);tm=setTimeout(()=>{const r=document.querySelector('#bpres');if(r)r.innerHTML=bpHtml()},250)});
+  document.addEventListener('change',e=>{if(e.target.id!=='bpp')return;UI.bpp=e.target.value;const r=document.querySelector('#bpres');if(r)r.innerHTML=bpHtml()});
+  document.addEventListener('click',e=>{
+    const t=e.target.closest('[data-bpq]');if(t){UI.bpq=t.dataset.bpq;const i=document.querySelector('#bpq');if(i)i.value=UI.bpq;document.querySelector('#bpres').innerHTML=bpHtml();return}
+    if(e.target.id==='bpcsv'){const D=bpDatos();if(!D||!D.rs.length)return;csv('compras-producto.csv',[['Fecha','Factura','Cliente','Producto','Cantidad','Valor neto','Vendedor','Punto'],...[...D.rs].sort((a,b)=>b.f-a.f).map(r=>[fLarga(r.f),r.doc,r.t,r.d,r.q,Math.round(r.n),r.v,r.p])])}});
+})();
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){

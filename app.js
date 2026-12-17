@@ -148,6 +148,16 @@ function gaugeAv(p){
   <text x="${cx}" y="${cy-8}" text-anchor="middle" style="font-size:28px;font-weight:700;fill:#17241f">${p.esp?pct(r):'—'}</text><text x="${cx}" y="${cy+12}" text-anchor="middle">de lo que deberíamos llevar</text></svg>
   <div style="text-align:center"><span class="b ${e[1]}">${{g:'✓ Al día',y:'▲ Algo atrasado',r:'✕ Atrasado',n:'• Sin meta'}[e[1]]}</span><div class="nota" style="margin-top:6px">Llevamos <b>${money(p.venta)}</b> de <b>${money(p.esp)}</b></div></div>`;
 }
+function gaugeReal(p){
+  const r=p.meta?p.venta/p.meta:0,e=estado(p.esp,p.venta),v=Math.min(r,1.3),R=90,cx=120,cy=110,pt=(f,r2=R)=>[cx-r2*Math.cos(Math.PI*f/1.3),cy-r2*Math.sin(Math.PI*f/1.3)];
+  const arc=(a,b)=>`M${pt(a)}A${R} ${R} 0 0 1 ${pt(b)}`,col={g:'#0ca30c',y:'#fab219',r:'#d03b3b',n:'#8a8f98'}[e[1]],f=p.meta?Math.min(p.esp/p.meta,1.3):0;
+  return `<svg viewBox="0 0 240 140" style="max-width:340px;display:block;margin:auto" role="img" aria-label="Llevamos vendido ${pct(r)} de la meta del mes">
+  <path d="${arc(0,1.3)}" fill="none" stroke="#e8edeb" stroke-width="18"/>${v>0?`<path d="${arc(0,v)}" fill="none" stroke="${col}" stroke-width="18"/>`:''}
+  <line x1="${pt(1,76)[0]}" y1="${pt(1,76)[1]}" x2="${pt(1,104)[0]}" y2="${pt(1,104)[1]}" stroke="#17241f" stroke-width="3"/><text x="${pt(1,114)[0]}" y="${pt(1,114)[1]}" text-anchor="middle">100%</text>
+  ${f>0?`<line x1="${pt(f,74)[0]}" y1="${pt(f,74)[1]}" x2="${pt(f,106)[0]}" y2="${pt(f,106)[1]}" stroke="#2a78d6" stroke-width="3" stroke-dasharray="3 2"/>`:''}
+  <text x="${cx}" y="${cy-8}" text-anchor="middle" style="font-size:28px;font-weight:700;fill:#17241f">${p.meta?pct(r):'—'}</text><text x="${cx}" y="${cy+12}" text-anchor="middle">de la meta, vendido a hoy</text></svg>
+  <div style="text-align:center"><span class="b ${e[1]}">${{g:'✓ Al día',y:'▲ Algo atrasado',r:'✕ Atrasado',n:'• Sin meta'}[e[1]]}</span><div class="nota" style="margin-top:6px">Llevamos <b>${money(p.venta)}</b> · debería ir en <b style="color:#2a78d6">${money(p.esp)}</b> (línea azul)</div></div>`;
+}
 function periodo(s){
   const dow=f=>(new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7;
   const ini={dia:M.corte,semana:M.corte-dow(M.corte),mes:M.days[0].f}[UI.per];
@@ -888,6 +898,8 @@ function vVamos0(){
   ${kpi('Avance de la meta',s.meta?pct(s.av):'—',s.meta?(gap>=0?'▲ Adelante ':'▼ Atrás ')+money(Math.abs(gap))+' frente a lo esperado':'')}
   ${kpi('Clientes atendidos',new Set(rows.map(r=>r.t)).size.toLocaleString('es-CO'),new Set(rows.map(r=>r.doc)).size.toLocaleString('es-CO')+' documentos')}
   ${kpiPeriodo(s)}</div>
+  <h3>Cómo vamos en realidad <small>(lo vendido a hoy frente a la meta del mes)</small></h3><div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card clic" ${atr(p)}><h3>${esc(p.p)}</h3>${gaugeReal(p)}</div>`).join('')}</div>
+  <h3>Cómo nos proyectamos al cierre</h3>
   <div class="gauges">${ps.filter(p=>p.meta).map(p=>`<div class="card clic" ${atr(p)}><h3>${esc(p.p)}</h3>${gauge(p)}</div>`).join('')}</div>
   <div class="grid2"><div class="card"><h3>Venta por día</h3>${diario(s)}</div><div class="card"><h3>${!UI.ar&&!UI.as?'Participación por área':'Participación por vendedor'}</h3>${dona(part,'venta',!UI.ar&&!UI.as?'Área':'Vendedor')}</div></div>
   <div class="card"><h3>Avance por asesor <small>(línea negra: dónde debería ir · punteada: meta)</small></h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>b.venta-a.venta))}</div>

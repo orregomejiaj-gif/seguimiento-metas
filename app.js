@@ -290,7 +290,7 @@ const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',top:'🏆 Top clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',enlaces:'🔗 Enlazar clientes',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
-  visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas',turnos:'🧭 Turnos en vivo'}]};
+  visitas:['Gestión externa','Asesores externos en la calle',{vform:'⏱ Mi turno y visitas',vlista:'🗂️ Visitas registradas',turnos:'🧭 Turnos en vivo'}]};
 const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
 /* en celular las gráficas anchas se deslizan de lado para que la letra se lea */
@@ -306,7 +306,7 @@ function ir(tab){if(tab===UI.tab)return;stop();UI.tab=tab;UI.cq=UI.cs=UI.cli='';
   if(seccion(tab)!=='meta'){UI.day=null;UI.sinSub=false}ultima[seccion(tab)]=tab}
 function pintarNav(){
   const act=seccion(UI.tab);
-  const corta={meta:['📊','Meta'],clientes:['👥','Clientes'],comisiones:['💰','Comisión'],cartera:['🧾','Cartera'],visitas:['📍','Visitas']};
+  const corta={meta:['📊','Meta'],clientes:['👥','Clientes'],comisiones:['💰','Comisión'],cartera:['🧾','Cartera'],visitas:['📍','Gestión externa']};
   $('#sec').innerHTML=Object.entries(SEC).map(([k,[t,d,tabs]])=>`<button class="${k===act?'on':''}" data-i="${corta[k][0]}" data-s="${corta[k][1]}" data-tab="${ultima[k]||Object.keys(tabs)[0]}"><b>${t}${k==='meta'&&UI.urg?` <i>${UI.urg}</i>`:''}</b><span>${d}</span></button>`).join('');
   $('#sub').innerHTML=Object.entries(SEC[act][2]).filter(([k])=>k!=='accesos'||esAdmin()).map(([k,t])=>`<button class="${k===UI.tab?'on':''}" data-tab="${k}">${t}</button>`).join('');
   document.body.dataset.sec=act;
@@ -1434,6 +1434,70 @@ document.addEventListener('click',async e=>{
     catch(er){$('#thm').textContent='No se pudo guardar: '+er.message}b.disabled=false}
 });
 
+/* ========== mi turno (gestión externa): inicio, break, almuerzo y fin con ubicación en vivo ========== */
+const TU={est:'Fuera de turno',desde:'',hab:null,lista:[],ult:0,pos:null,w:null,wl:null,msg:'',nom:'',ini:false,ocup:false};
+const snm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const tuNom=()=>{if(TU.nom)return TU.nom;try{const g=localStorage.getItem('turnoNom');if(g)return g}catch{}return YO&&YO.nombre&&!/llave/i.test(YO.nombre)?YO.nombre:''};
+const tuLlamar=async d=>{const r=await fetch(SERV(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...d,v:VIS.clave})});if(!r.ok)throw new Error('red');return r.json()};
+function tuPintar(){const el=document.getElementById('tupanel');if(el)el.innerHTML=tuHtml()}
+async function tuCargar(){
+  if(!VIS||!VIS.clave)return;
+  const nom=tuNom();
+  try{const r=await tuLlamar({accion:'turno_config',asesor:nom});TU.lista=r.asesores||[];
+    const n=snm(nom),tk=n.split(' ').filter(Boolean);let x=TU.lista.find(y=>snm(y)===n);
+    if(!x&&tk.length>=2){const c=TU.lista.filter(y=>{const t=snm(y).split(' ');return tk.every(w=>t.includes(w))});if(c.length===1)x=c[0]}
+    TU.hab=!!x;if(x){TU.nom=x;try{localStorage.setItem('turnoNom',x)}catch{}const e=await tuLlamar({accion:'turno_config',asesor:x});TU.est=e.estado||'Fuera de turno';TU.desde=e.desde||''}
+    TU.msg=''}catch(e){TU.msg='No se pudo consultar el turno: '+(e.message==='red'?'sin conexión':e.message)}
+  tuVigia();tuPintar();
+}
+function tuUbicar(){
+  if(TU.w!==null||!navigator.geolocation)return;
+  TU.w=navigator.geolocation.watchPosition(p=>{TU.pos=p;tuPing()},e=>{TU.msg=e.code===1?'Falta permitir la ubicación en el navegador (candado junto a la dirección).':'Sin ubicación todavía, se sigue intentando.';tuPintar()},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+}
+function tuParar(){if(TU.w!==null&&navigator.geolocation)navigator.geolocation.clearWatch(TU.w);TU.w=null}
+async function tuVigia(){
+  if(TU.est==='En turno'&&TU.hab){tuUbicar();try{if('wakeLock'in navigator&&!TU.wl){TU.wl=await navigator.wakeLock.request('screen');TU.wl.addEventListener('release',()=>TU.wl=null)}}catch{}}
+  else{tuParar();try{TU.wl&&TU.wl.release()}catch{}TU.wl=null}
+}
+async function tuPing(){
+  if(TU.est!=='En turno'||!TU.hab||!TU.pos||Date.now()-TU.ult<55000||!VIS)return;
+  TU.ult=Date.now();const c=TU.pos.coords;
+  try{const r=await tuLlamar({accion:'turno_ping',asesor:TU.nom,lat:c.latitude,lng:c.longitude,precision:c.accuracy});if(r.estado&&r.estado!==TU.est){TU.est=r.estado;tuVigia()}}catch{TU.ult=0}
+  tuPintar();
+}
+setInterval(()=>{if(TU.est==='En turno')tuPing()},30000);
+const tuPos=()=>new Promise(ok=>{if(!navigator.geolocation)return ok(null);navigator.geolocation.getCurrentPosition(p=>ok(p),()=>ok(TU.pos&&Date.now()-TU.pos.timestamp<180000?TU.pos:null),{enableHighAccuracy:true,timeout:15000,maximumAge:30000})});
+async function tuEvento(ev){
+  if(TU.ocup||!TU.hab)return;TU.ocup=true;TU.msg='Registrando…';tuPintar();
+  const p=await tuPos();
+  if(!p&&ev==='inicio'){TU.msg='No hay ubicación. Active el GPS y permita la ubicación en el navegador, y vuelva a intentar.';TU.ocup=false;tuPintar();return}
+  const c=p?p.coords:{latitude:0,longitude:0,accuracy:0};
+  try{const r=await tuLlamar({accion:'turno_evento',asesor:TU.nom,evento:ev,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),lat:c.latitude,lng:c.longitude,precision:c.accuracy,capturado:new Date().toLocaleString('es-CO')});
+    if(r.error)throw new Error(r.error==='permiso'?'su nombre no está habilitado':r.error);
+    TU.est=r.estado||TU.est;if(ev==='inicio')TU.desde=new Date().toLocaleString('sv-SE',{timeZone:'America/Bogota'});
+    if(p)TU.pos=p;TU.ult=0;TU.msg=''}
+  catch(e){TU.msg='No se pudo registrar: '+(e.message==='red'||e.message==='Failed to fetch'?'sin conexión, intente de nuevo':e.message)}
+  TU.ocup=false;await tuVigia();tuPintar();tuPing();
+}
+function tuHtml(){
+  if(!VIS||!VIS.clave)return '<h3>Mi turno</h3><p>Cargando…</p>';
+  if(TU.hab===null)return '<h3>Mi turno</h3><p>Consultando…</p>';
+  if(!TU.hab)return `<h3>⏱ Mi turno</h3><p>Escriba su nombre como aparece en la lista de asesores y confirme: <input id="tunom" value="${esc(tuNom())}" style="width:min(320px,100%)"> <button data-tunom>Buscar</button></p>
+    ${esGestor()?`<p>Si todavía no tiene el botón de turno, puede habilitarse usted mismo: <button data-tuhab>Habilitar el turno para “${esc(tuNom()||'mi nombre')}”</button></p>`:''}<p class="nota">${esc(TU.msg)}</p>`;
+  const e=TU.est,b=(ev,t,c)=>`<button data-tu="${ev}" class="${c||''}" ${TU.ocup?'disabled':''} style="margin:4px 6px 4px 0;padding:12px 18px;font-size:16px;font-weight:700">${t}</button>`;
+  const t=e==='En turno'?'🟢 En turno · compartiendo ubicación':e==='Break'?'⏸ En break · ubicación en pausa':e==='Almuerzo'?'🍽 En almuerzo · ubicación en pausa':'⚪ Fuera de turno';
+  return `<h3>⏱ Mi turno <small>(${esc(TU.nom)})</small></h3><p style="font-size:18px;margin:4px 0"><b>${t}</b></p>
+  <p class="nota">${e!=='Fuera de turno'&&TU.desde?'Turno desde '+esc(TU.desde.slice(11,16)):'Marque “Iniciar turno” al comenzar labores.'}${e==='En turno'&&TU.ult?' · última señal '+new Date(TU.ult).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}):''}</p>
+  <p>${e==='Fuera de turno'?b('inicio','▶ Iniciar turno'):e==='En turno'?b('break','⏸ Break')+b('almuerzo','🍽 Almuerzo')+b('fin','⏹ Fin de turno'):b('reanudar','▶ Volver a labores')+b('fin','⏹ Fin de turno')}</p>
+  <p class="nota">${e==='En turno'?'Mantenga esta pestaña abierta (puede moverse por la plataforma). Si cierra la página o bloquea el equipo, la ubicación deja de enviarse.':'La ubicación no se toma ni se envía en este estado.'} ${esc(TU.msg)}</p>`;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-tu]');if(b){tuEvento(b.dataset.tu);return}
+  if(e.target.closest('[data-tunom]')){const v=($('#tunom')||{}).value||'';TU.nom=v.trim();try{localStorage.setItem('turnoNom',TU.nom)}catch{}TU.hab=null;tuPintar();tuCargar();return}
+  if(e.target.closest('[data-tuhab]')){const n=tuNom();if(!n){TU.msg='Escriba su nombre primero.';tuPintar();return}
+    try{await enviarK({accion:'turno_habilitados_guardar',asesores:[...(TU.lista||[]).filter(x=>snm(x)!==snm(n)),n]});TU.nom=n;TU.hab=null;tuPintar();tuCargar()}catch(er){TU.msg='No se pudo habilitar: '+er.message;tuPintar()}}
+});
+
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){
   return `<div class="lider"><div><b>Líder de ${esc(lid.p)}</b><small>Sobre lo vendido por el punto: lleva ${lid.meta?pct(lid.av):'—'} de la meta</small></div><strong>${money(lid.lider)}</strong></div>`;
@@ -1790,7 +1854,9 @@ function pideVisitas(){
 function vVform(){
   const falta=pideVisitas();if(falta)return falta;
   const u=enlaceVisita(),wa='https://wa.me/?text='+encodeURIComponent('Registre aquí cada visita a clientes: '+u);
-  return `<div class="card vlogo"><img src="logo.jpg" alt="Distribuciones Johnson"><p><a class="boton grande" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>
+  if(!TU.ini){TU.ini=true;tuCargar()}
+  return `<div class="card" id="tupanel">${tuHtml()}</div>
+  <div class="card vlogo"><img src="logo.jpg" alt="Distribuciones Johnson"><p><a class="boton grande" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>
   <div class="card lect" style="--c:#0f6b52"><h3>Enlace para los asesores externos</h3><p>Este enlace solo sirve para <b>registrar visitas</b>: no muestra ventas, comisiones ni cartera. Envíelo a cada asesor y pídale que lo guarde en la pantalla de inicio del celular.</p>
   <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></p></div>`;
 }

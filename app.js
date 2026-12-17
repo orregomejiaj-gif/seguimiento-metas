@@ -281,12 +281,12 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,bprod:vBProd,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,cbuscar:vBuscar,bprod:vBProd,enlaces:vEnlaces,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',prod:'🏆 Productos',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
-  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
+  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',enlaces:'🔗 Enlazar clientes',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
   visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas'}]};
@@ -601,7 +601,9 @@ async function loadHist(file){
 /* histórico (meses anteriores) + mes en curso */
 function todas(){
   const mes=ym(M.corte),a=HS.rows.filter(r=>ym(r[1])<mes&&!M.subV.has(HS.V[r[0]])).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5],doc:r[6]}));
-  return a.concat(M.rows);
+  const b=a.concat(M.rows);
+  if(ENL===null)cargarEnl();
+  return LMAP.size?b.map(r=>{const g=LMAP.get(cid(r.t));return g&&r.t!==g.n?{...r,t:g.n}:r}):b;
 }
 function duenos(){
   const m=new Map();M.all.forEach(r=>{const o=m.get(r.v)||{};o[r.k]=(o[r.k]||0)+1;m.set(r.v,o)});
@@ -609,7 +611,7 @@ function duenos(){
 }
 function clientes(){
   if(!HS||!M)return [];
-  const key=M.corte+'|'+M.all.length+'|'+HS.rows.length;if(key===clKey)return CL;
+  const key=M.corte+'|'+M.all.length+'|'+HS.rows.length+'|'+LMAP.size;if(key===clKey)return CL;
   const g=new Map(),own=duenos(),mesAct=ym(M.corte);
   for(const r of todas()){if(anon(r.t))continue;const k=cid(r.t);let c=g.get(k);if(!c){c={k,t:r.t,rows:[],total:0};g.set(k,c)}c.rows.push(r);c.total+=r.n}
   CL=[...g.values()].map(c=>{
@@ -629,7 +631,7 @@ function clientes(){
     for(const r of c.rows){const k=ym(r.f);if(Math.floor(k/12)!==anio||k>mesAct)continue;const x=mm[k%12];x.n+=r.n;x.q+=r.q;if(r.n>0){const d=(r.doc||'')+'#'+r.f;x.docs.add(d);todosDocs.add(d)}}
     mm.forEach(x=>{x.n=Math.round(x.n);x.c=x.docs.size;delete x.docs});
     const nc=todosDocs.size,activos=mm.filter(x=>x.n>0).length,cerr=mm.slice(0,mesAct%12),u3=sum(cerr.slice(-3),x=>x.n)/3,p3=sum(cerr.slice(-6,-3),x=>x.n)/3,tend=p3>0?u3/p3-1:null;
-    return {...c,mm,nc,activos,tend,ticket:nc?c.total/nc:0,ult,rec,ciclo,prom,est,v:last.v,linea:o?.k||'',area:o?.a||'',sinVend:!o,compras:dias.length};
+    return {...c,al:(LMAP.get(c.k)?.m||[]).map(x=>x.n).join(' '),mm,nc,activos,tend,ticket:nc?c.total/nc:0,ult,rec,ciclo,prom,est,v:last.v,linea:o?.k||'',area:o?.a||'',sinVend:!o,compras:dias.length};
   }).filter(Boolean).sort((a,b)=>b.prom-a.prom);
   clKey=key;return CL;
 }
@@ -674,7 +676,7 @@ function fichaCliente(c){
   const top=prods.slice(0,12),pm=top.map(p=>{const v=meses.map(()=>0);c.rows.forEach(r=>{if(r.d===p.k&&ym(r.f)<=ym(M.corte)&&Math.floor(ym(r.f)/12)===Math.floor(ym(M.corte)/12))v[moDe(r.f)]+=r.q});return [p,v]});
   const facturas=[...c.rows.reduce((m,r)=>{const k=r.f+'#'+(r.doc||''),o=m.get(k)||{f:r.f,doc:r.doc,v:r.v,n:0,p:[]};o.n+=r.n;o.p.push(`${corto(r.d,30)} (${Math.round(r.q)})`);m.set(k,o);return m},new Map()).values()].sort((a,b)=>b.f-a.f);
   const dias=['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'].map(d=>[d,facturas.filter(x=>x.n>0&&wd(x.f)===d).length]).filter(x=>x[1]),md=Math.max(...dias.map(x=>x[1]),1);
-  return `<div class="card sel" id="ficha"><h3>${esc(c.t)} ${cbadge(c.est)} <button data-cli="">Cerrar ficha</button></h3>
+  return `<div class="card sel" id="ficha"><h3>${esc(c.t)} ${cbadge(c.est)} <button data-cli="">Cerrar ficha</button> <button data-en="ficha" data-c="${esc(c.k)}">🔗 Enlazar con otro cliente</button></h3>${enlInfo(c)}
   <p>${lectura(c)}</p><p>Última compra <b>${dlabel(c.ult)}</b>. Lo atendió ${esc(c.v)}${c.area?' · '+esc(c.area):''}.</p>
   <div class="kpis">${kpi('Comprado en el año',short(c.total),money(c.total))}${kpi('Número de compras',c.nc,c.activos+' meses con compra')}${kpi('Ticket promedio',short(c.ticket),'por compra')}${kpi('Tendencia 3 meses',flecha(c.tend),'contra los 3 anteriores')}</div>
   <h3>Comportamiento mes a mes</h3><div class="sc"><table class="mx"><tr><th>Mes</th><th>Comprado</th><th></th><th>Compras</th><th>Unidades</th><th>Ticket</th></tr>${meses.map((m,i)=>`<tr><td>${MES[i]}${i===nmes()-1?'*':''}</td><td>${money(m.n)}</td><td style="width:40%">${bar(m.n/max,[0,'n'])}</td><td>${m.c}</td><td>${Math.round(m.q).toLocaleString('es-CO')}</td><td>${m.c?short(m.n/m.c):'—'}</td></tr>`).join('')}</table></div>
@@ -685,7 +687,7 @@ function fichaCliente(c){
 }
 function tablaClientes(){
   const q=(UI.cq||'').toLowerCase().split(/\s+/).filter(Boolean);
-  const a=cartera().filter(c=>(UI.tab!=='ccontacto'||REC.includes(c.est))&&(!UI.csin||c.sinVend)&&q.every(w=>(c.t+' '+c.v).toLowerCase().includes(w)));
+  const a=cartera().filter(c=>(UI.tab!=='ccontacto'||REC.includes(c.est))&&(!UI.csin||c.sinVend)&&q.every(w=>(c.t+' '+c.v+' '+(c.al||'')).toLowerCase().includes(w)));
   const orden={total:c=>c.total,prom:c=>c.prom,nc:c=>c.nc,ticket:c=>c.ticket,rec:c=>c.rec,tend:c=>c.tend??-9e9,activos:c=>c.activos,nombre:c=>c.t};
   const k=UI.cs||'total';
   return a.sort(k==='nombre'?(x,y)=>x.t.replace(/^\d+\s*/,'').localeCompare(y.t.replace(/^\d+\s*/,'')):(x,y)=>orden[k](y)-orden[k](x));
@@ -1220,6 +1222,89 @@ function vBProd(){
     const t=e.target.closest('[data-bpq]');if(t){UI.bpq=t.dataset.bpq;const i=document.querySelector('#bpq');if(i)i.value=UI.bpq;document.querySelector('#bpres').innerHTML=bpHtml();return}
     if(e.target.id==='bpcsv'){const D=bpDatos();if(!D||!D.rs.length)return;csv('compras-producto.csv',[['Fecha','Factura','Cliente','Producto','Cantidad','Valor neto','Vendedor','Punto'],...[...D.rs].sort((a,b)=>b.f-a.f).map(r=>[fLarga(r.f),r.doc,r.t,r.d,r.q,Math.round(r.n),r.v,r.p])])}});
 })();
+
+/* ========== enlazar clientes: varios nombres o NIT que son el mismo cliente ========== */
+let ENL=null,enlCarg=false,enlErr='',LMAP=new Map(),TERC=null,TKEY='',enMsg='';
+const enlGuardados=()=>store.get('enlaces',[]);
+function aplicarEnl(l){ENL=(l||[]).filter(g=>g&&Array.isArray(g.m)&&g.m.length>1);LMAP=new Map();ENL.forEach(g=>g.m.forEach(x=>LMAP.set(x.c,g)));clKey='';TERC=null}
+function cargarEnl(){
+  if(enlCarg||ENL!==null)return;enlCarg=true;
+  const lee=(SERV()&&clave&&(!YO||YO.rol!=='asesor'))?pedir({accion:'enlaces'}).then(d=>{if(!Array.isArray(d.enlaces))throw new Error('El servicio aún no está actualizado');aplicarEnl(d.enlaces.map(f=>{try{return JSON.parse(f[1])}catch{return null}}));enlErr=''}):Promise.reject(new Error('Sin conexión con el servicio'));
+  lee.catch(e=>{enlErr=e.message;aplicarEnl(enlGuardados())}).finally(()=>{enlCarg=false;try{if(M&&HS)render(true)}catch{}});
+}
+async function guardarEnl(nuevo,mensaje){
+  const lista=nuevo.filter(g=>g.m.length>1);
+  try{await enviarK({accion:'enlaces_guardar',enlaces:lista.map(g=>JSON.stringify(g))});enMsg=mensaje+' ✓ Guardado para todos.';enlErr='';store.set('enlaces',[])}
+  catch(e){store.set('enlaces',lista);enMsg=mensaje+' Quedó guardado solo en este navegador ('+e.message+').';enlErr=e.message}
+  aplicarEnl(lista);render(true);
+}
+function terceros(){
+  const key=M.corte+'|'+HS.rows.length+'|'+M.rows.length;if(TERC&&TKEY===key)return TERC;
+  const g=new Map(),mes=ym(M.corte),add=(t,n,f)=>{if(!t||anon(t))return;const k=cid(t);let x=g.get(k);if(!x)g.set(k,x={c:k,n:t,tot:0,ult:0});x.tot+=n;if(n>0&&f>=x.ult){x.ult=f;x.n=t}};
+  HS.rows.forEach(r=>{if(ym(r[1])<mes&&!M.subV.has(HS.V[r[0]]))add(HS.T[r[2]],r[5],r[1])});M.rows.forEach(r=>add(r.t,r.n,r.f));
+  TKEY=key;return TERC=[...g.values()].filter(x=>x.tot>0).sort((a,b)=>b.tot-a.tot);
+}
+const ENS=()=>UI.en||(UI.en={q:'',sel:[],p:''});
+const nomLimpio=t=>String(t).replace(/^\d{5,}\s*/,'');
+const STOPW=new Set('sas ltda limitada cia compania colombia medellin antioquia comercializadora distribuciones inversiones grupo empresa servicios industrias sociedad comercial hermanos hijos and the para'.split(' '));
+function sugerenciasEnl(){
+  const m=new Map();
+  terceros().forEach(t=>{new Set(sinAc(nomLimpio(t.n)).split(/[^a-z0-9]+/).filter(w=>w.length>=4&&!/^\d+$/.test(w)&&!STOPW.has(w))).forEach(w=>{if(!m.has(w))m.set(w,[]);m.get(w).push(t)})});
+  return [...m].filter(([w,a])=>a.length>=2&&a.length<=5&&new Set(a.map(t=>(LMAP.get(t.c)||{id:t.c}).id||t.c)).size>1)
+    .map(([w,a])=>({w,a,tot:sum(a,t=>t.tot)})).sort((x,y)=>y.tot-x.tot).slice(0,25);
+}
+function enRes(){
+  const E=ENS(),w=sinAc(E.q).split(/\s+/).filter(Boolean);
+  if(!w.length)return '<p class="nota">Escriba parte del nombre o el NIT de uno de los clientes.</p>';
+  const ya=new Set(E.sel.map(x=>x.c)),r=terceros().filter(t=>!ya.has(t.c)&&w.every(x=>sinAc(t.n).includes(x))).slice(0,10);
+  if(!r.length)return '<p class="nota">No encontré clientes con ese texto.</p>';
+  return `<div class="sc"><table class="dl"><tr><th>Cliente</th><th>Comprado en el año</th><th>Última compra</th><th></th></tr>${r.map(t=>{const g=LMAP.get(t.c);return `<tr><td style="white-space:normal">${esc(t.n)}${g?` <small>(ya enlazado con ${esc(nomLimpio(g.n))})</small>`:''}</td><td>${short(t.tot)}</td><td>${fLarga(t.ult)}</td><td><button data-en="add" data-c="${esc(t.c)}">+ Agregar</button></td></tr>`}).join('')}</table></div>`;
+}
+function enSel(){
+  const E=ENS();
+  if(!E.sel.length)return '<p class="nota">Todavía no ha elegido ningún cliente.</p>';
+  const p=E.sel.some(x=>x.c===E.p)?E.p:E.sel[0].c;
+  return `<table class="dl"><tr><th>Cliente elegido</th><th>Nombre principal</th><th></th></tr>${E.sel.map(x=>`<tr><td style="white-space:normal">${esc(x.n)}</td><td><input type="radio" name="enp" data-en="princ" data-c="${esc(x.c)}" ${x.c===p?'checked':''}></td><td><button data-en="quita" data-c="${esc(x.c)}">✕</button></td></tr>`).join('')}</table>
+  <p style="margin:8px 0 0"><button data-en="enlazar" ${E.sel.length<2?'disabled':''}>🔗 Enlazar ${E.sel.length>1?'estos '+E.sel.length+' clientes':'(elija al menos 2)'}</button> <button data-en="limpia">Vaciar</button></p>`;
+}
+function vEnlaces(){
+  if(!HS)return sinHist;
+  if(ENL===null){cargarEnl();return '<div class="card"><p>Cargando enlaces…</p></div>'}
+  const E=ENS(),sug=sugerenciasEnl(),tp=new Map(terceros().map(t=>[t.c,t]));
+  return `${enMsg?`<div class="card"><p>${esc(enMsg)}</p></div>`:''}${enlErr&&!ENL.length?`<div class="card warn"><p>Aviso: ${esc(enlErr)}. Los enlaces se guardarán solo en este navegador hasta que el servicio se actualice.</p></div>`:''}
+  <div class="card"><h3>🔗 Enlazar clientes</h3><p class="lee">Use esto cuando una misma empresa le compra con distintos nombres: la empresa, su dueño, un empleado, otro NIT. Al enlazarlos, el tablero los suma como <b>un solo cliente</b> en Comportamiento de clientes (compras, frecuencia, último mes, estado) y en Buscar cliente. Las facturas no se modifican, solo cómo se agrupan.</p>
+  <label><b>1. Busque el cliente</b></label> <input type="search" id="enq" placeholder="Nombre o NIT (ej. durga)" value="${esc(E.q)}" autocomplete="off" style="min-width:260px"><div id="enres">${enRes()}</div>
+  <p style="margin:12px 0 4px"><b>2. Elegidos</b> <small>(marque cuál nombre quiere que se vea)</small></p><div id="ensel">${enSel()}</div></div>
+  <div class="card"><h3>Clientes ya enlazados <small>(${ENL.length})</small></h3>${ENL.length?ENL.map(g=>`<div class="card" style="margin:8px 0"><h3>${esc(nomLimpio(g.n))} <small>${g.m.length} nombres</small> <button data-en="desenlaza" data-id="${esc(g.id)}">Desenlazar todo</button> <button data-en="edita" data-id="${esc(g.id)}">Agregar más</button></h3>
+  <table class="dl"><tr><th>Nombre en la factura</th><th>Comprado en el año</th><th>Última compra</th><th></th></tr>${g.m.map(x=>{const t=tp.get(x.c);return `<tr><td style="white-space:normal">${esc(x.n)}${x.c===g.c?' <b>★</b>':''}</td><td>${t?short(t.tot):'—'}</td><td>${t?fLarga(t.ult):'—'}</td><td><button data-en="sacar" data-id="${esc(g.id)}" data-c="${esc(x.c)}">Quitar</button></td></tr>`}).join('')}</table></div>`).join(''):'<p class="nota">Aún no hay clientes enlazados.</p>'}</div>
+  ${sug.length?`<div class="card"><h3>Posibles mismos clientes <small>(nombres que comparten una palabra · revise antes de enlazar)</small></h3><div class="sc"><table class="dl"><tr><th>Palabra</th><th>Clientes</th><th></th></tr>${sug.map(s=>`<tr><td>${esc(s.w)}</td><td style="white-space:normal">${s.a.map(t=>esc(nomLimpio(t.n))+' <small>('+short(t.tot)+')</small>').join(' · ')}</td><td><button data-en="sug" data-w="${esc(s.w)}">Revisar</button></td></tr>`).join('')}</table></div></div>`:''}`;
+}
+function enlInfo(c){
+  const g=LMAP.get(c.k);if(!g)return '';
+  return `<p>🔗 <b>Cliente enlazado</b>: reúne ${g.m.length} nombres: ${g.m.map(x=>esc(nomLimpio(x.n))).join(' · ')}.</p>`;
+}
+document.addEventListener('input',e=>{if(e.target.id!=='enq')return;ENS().q=e.target.value;const r=$('#enres');if(r)r.innerHTML=enRes()});
+document.addEventListener('click',async e=>{
+  const t=e.target.closest('[data-en]');if(!t)return;const a=t.dataset.en,E=ENS(),c=t.dataset.c;
+  const sel=()=>{const x=$('#ensel');if(x)x.innerHTML=enSel();const r=$('#enres');if(r)r.innerHTML=enRes()};
+  const nom=k=>(terceros().find(x=>x.c===k)||{n:k}).n;
+  if(a==='add'){if(!E.sel.some(x=>x.c===c)){const g=LMAP.get(c);(g?g.m:[{c,n:nom(c)}]).forEach(x=>{if(!E.sel.some(y=>y.c===x.c))E.sel.push({c:x.c,n:x.n})});if(g&&!E.p)E.p=g.c;if(!E.p)E.p=c}sel()}
+  else if(a==='quita'){E.sel=E.sel.filter(x=>x.c!==c);sel()}
+  else if(a==='princ'){E.p=c}
+  else if(a==='limpia'){E.sel=[];E.p='';E.q='';enMsg='';render(true)}
+  else if(a==='ficha'){const g=LMAP.get(c);E.sel=(g?g.m:[{c,n:nom(c)}]).map(x=>({c:x.c,n:x.n}));E.p=g?g.c:c;E.q='';enMsg='';UI.tab!=='enlaces'?(ir('enlaces'),UI.en=E):render(true);scrollTo(0,0)}
+  else if(a==='edita'){const g=ENL.find(x=>x.id===t.dataset.id);if(g){E.sel=g.m.map(x=>({c:x.c,n:x.n}));E.p=g.c;E.q='';enMsg='';render(true);scrollTo(0,0)}}
+  else if(a==='sug'){const s=sugerenciasEnl().find(x=>x.w===t.dataset.w);if(s){E.sel=s.a.map(x=>({c:x.c,n:x.n}));E.p=s.a[0].c;E.q='';enMsg='';render(true);scrollTo(0,0)}}
+  else if(a==='enlazar'){
+    if(E.sel.length<2)return;t.disabled=true;
+    const p=E.sel.find(x=>x.c===E.p)||E.sel[0],ids=new Set(E.sel.map(x=>x.c)),otros=[],mem=new Map(E.sel.map(x=>[x.c,x.n]));
+    ENL.forEach(g=>{if(g.m.some(x=>ids.has(x.c)))g.m.forEach(x=>{if(!mem.has(x.c))mem.set(x.c,x.n)});else otros.push(g)});
+    const g={id:Math.random().toString(36).slice(2,10),c:p.c,n:p.n,m:[...mem].map(([c,n])=>({c,n}))};
+    E.sel=[];E.p='';E.q='';await guardarEnl([...otros,g],'Se enlazaron '+g.m.length+' nombres como «'+nomLimpio(g.n)+'».')}
+  else if(a==='desenlaza'){if(!confirm('¿Separar de nuevo estos nombres en clientes distintos?'))return;await guardarEnl(ENL.filter(g=>g.id!==t.dataset.id),'Se desenlazó el grupo.')}
+  else if(a==='sacar'){const g=ENL.find(x=>x.id===t.dataset.id);if(!g)return;const m=g.m.filter(x=>x.c!==c),np=m.find(x=>x.c===g.c)||m[0];
+    await guardarEnl(ENL.map(x=>x.id===g.id?{...g,m,c:np?np.c:g.c,n:np?np.n:g.n}:x),'Se quitó el nombre del enlace.')}
+});
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){

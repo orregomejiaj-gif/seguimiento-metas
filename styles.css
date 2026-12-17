@@ -53,7 +53,7 @@ body[data-sec=clientes] #gf .grow,body[data-sec=clientes] #play,body[data-sec=co
 nav.sec span{margin-left:0}
 
 header .logo{height:52px;width:auto;background:#fff;border-radius:10px;padding:4px 8px}
-body.auto #open,body.auto #ajustes,body.auto #salir,body.auto #open2,body.auto #manual{display:none!important}
+body.auto #open,body.auto #ajustes,body.auto #open2,body.auto #manual{display:none!important}
 body.auto [data-hist]{display:none}
 /* v4 */
 nav.sub button{transition:transform .15s,background .15s,box-shadow .15s;font-weight:500}nav.sub button:hover{transform:translateY(-2px);background:#fff}nav.sub button.on{background:var(--acc);color:#fff;box-shadow:0 4px 10px rgba(15,107,82,.3)}nav.sub button.on:hover{background:var(--acc)}
@@ -183,3 +183,6 @@ a.cta span{font-size:30px}a.cta:active{transform:scale(.98)}
 details.cmp{background:var(--card,#fff);border:1px solid var(--line,#dde4e1);border-radius:16px;padding:12px 14px;margin-top:10px}details.cmp summary{font-weight:700;cursor:pointer}
 @media(min-width:760px){.tu,.gx,a.cta{max-width:560px}}
 .tu .bt .una button{width:100%}.tu .bt button{width:100%}
+.tchip{font-weight:700}.tchip.en{background:#0f6b52!important;color:#fff!important}.tchip.pa{background:#e8a317!important;color:#17241f!important}.tchip b{font-variant-numeric:tabular-nums}
+@media(max-width:700px){header button{font-size:12px;padding:6px 8px;flex:none}#salir{font-size:0!important}#salir::after{content:'⎋ Salir';font-size:12px}header h1{font-size:12px}.tchip{max-width:46vw}}
+@media(max-width:700px){header h1{display:none}header .ver{margin-right:auto}.tchip{white-space:nowrap;max-width:none}header{flex-wrap:wrap}}

@@ -1479,19 +1479,22 @@ async function tuEvento(ev){
   catch(e){TU.msg='No se pudo registrar: '+(e.message==='red'||e.message==='Failed to fetch'?'sin conexión, intente de nuevo':e.message)}
   TU.ocup=false;await tuVigia();tuPintar();tuPing();
 }
+const tuCrono=()=>{if(!TU.desde||TU.est==='Fuera de turno')return '00:00:00';const t=new Date(TU.desde.replace(' ','T')+'-05:00').getTime(),s=Math.max(0,Math.floor((Date.now()-t)/1000));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,'0')).join(':')};
+setInterval(()=>{const e=document.getElementById('tucrono');if(e)e.textContent=tuCrono()},1000);
 function tuHtml(){
-  if(!VIS||!VIS.clave)return '<h3>Mi turno</h3><p>Cargando…</p>';
-  if(TU.hab===null)return '<h3>Mi turno</h3><p>Consultando…</p>';
-  if(!TU.hab)return `<h3>⏱ Mi turno</h3><p>Escriba su nombre como aparece en la lista de asesores y confirme: <input id="tunom" value="${esc(tuNom())}" style="width:min(320px,100%)"> <button data-tunom>Buscar</button></p>
-    ${esGestor()?`<p>Si todavía no tiene el botón de turno, puede habilitarse usted mismo: <button data-tuhab>Habilitar el turno para “${esc(tuNom()||'mi nombre')}”</button></p>`:''}<p class="nota">${esc(TU.msg)}</p>`;
-  const e=TU.est,b=(ev,t,c)=>`<button data-tu="${ev}" class="${c||''}" ${TU.ocup?'disabled':''} style="margin:4px 6px 4px 0;padding:12px 18px;font-size:16px;font-weight:700">${t}</button>`;
-  const t=e==='En turno'?'🟢 En turno · compartiendo ubicación':e==='Break'?'⏸ En break · ubicación en pausa':e==='Almuerzo'?'🍽 En almuerzo · ubicación en pausa':'⚪ Fuera de turno';
-  return `<h3>⏱ Mi turno <small>(${esc(TU.nom)})</small></h3><p style="font-size:18px;margin:4px 0"><b>${t}</b></p>
-  <p class="nota">${e!=='Fuera de turno'&&TU.desde?'Turno desde '+esc(TU.desde.slice(11,16)):'Marque “Iniciar turno” al comenzar labores.'}${e==='En turno'&&TU.ult?' · última señal '+new Date(TU.ult).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}):''}</p>
-  <p>${e==='Fuera de turno'?b('inicio','▶ Iniciar turno'):e==='En turno'?b('break','⏸ Break')+b('almuerzo','🍽 Almuerzo')+b('fin','⏹ Fin de turno'):b('reanudar','▶ Volver a labores')+b('fin','⏹ Fin de turno')}</p>
-  <p class="nota">${e==='En turno'?'Mantenga esta pestaña abierta (puede moverse por la plataforma). Si cierra la página o bloquea el equipo, la ubicación deja de enviarse.':'La ubicación no se toma ni se envía en este estado.'} ${esc(TU.msg)}</p>`;
+  if(!VIS||!VIS.clave)return '<div class="tu"><h3>⏱ Mi turno</h3><p class="sub">Cargando…</p></div>';
+  if(TU.hab===null)return '<div class="tu"><h3>⏱ Mi turno</h3><p class="sub">Consultando…</p></div>';
+  if(!TU.hab)return `<div class="tu"><h3>⏱ Mi turno</h3><p class="est">¿Quién es usted?</p><p class="sub">Escriba su nombre como aparece en la lista de asesores.</p><input id="tunom" value="${esc(tuNom())}" placeholder="Nombre y apellido"><button class="bt2" data-tunom>Buscar</button>${esGestor()?`<button class="bt2" data-tuhab style="background:rgba(255,255,255,.25);color:#fff">Habilitarme el turno</button>`:''}<p class="nt">${esc(TU.msg)}</p></div>`;
+  const e=TU.est,d=TU.ocup?'disabled':'',b=(ev,i,t,c)=>`<button data-tu="${ev}" class="${c||''}" ${d}><span>${i}</span>${t}</button>`;
+  const cls=e==='En turno'?'en':e==='Fuera de turno'?'':'pa';
+  const t=e==='En turno'?'En turno':e==='Break'?'En break':e==='Almuerzo'?'En almuerzo':'Fuera de turno';
+  const bt=e==='Fuera de turno'?`<div class="una">${b('inicio','▶️','Iniciar turno','gr')}</div>`:e==='En turno'?b('break','☕','Break')+b('almuerzo','🍽️','Almuerzo')+`<div class="una">${b('fin','⏹️','Fin de turno','fn')}</div>`:`<div class="una">${b('reanudar','▶️','Volver a labores','gr')}</div><div class="una">${b('fin','⏹️','Fin de turno','fn')}</div>`;
+  return `<div class="tu ${cls}"><h3>Mi turno · <small>${esc(TU.nom)}</small></h3><div class="est"><i class="pt"></i>${t}</div>
+  <div class="cr" id="tucrono">${tuCrono()}</div><p class="sub">${e==='Fuera de turno'?'Marque “Iniciar turno” al comenzar sus labores':'Turno desde las '+esc(TU.desde.slice(11,16))+(e==='En turno'&&TU.ult?' · última señal '+new Date(TU.ult).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}):'')}</p>
+  <div class="bt">${bt}</div><p class="nt">${e==='En turno'?'📍 Compartiendo ubicación. Mantenga esta pestaña abierta; puede moverse por la plataforma.':'📍 La ubicación está en pausa.'} ${esc(TU.msg)}</p></div>`;
 }
 document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-vnom]')&&TU.nom){try{localStorage.setItem('asesorVisita',JSON.stringify(TU.nom))}catch{}}
   const b=e.target.closest('[data-tu]');if(b){tuEvento(b.dataset.tu);return}
   if(e.target.closest('[data-tunom]')){const v=($('#tunom')||{}).value||'';TU.nom=v.trim();try{localStorage.setItem('turnoNom',TU.nom)}catch{}TU.hab=null;tuPintar();tuCargar();return}
   if(e.target.closest('[data-tuhab]')){const n=tuNom();if(!n){TU.msg='Escriba su nombre primero.';tuPintar();return}
@@ -1847,18 +1850,23 @@ async function cargarVisitas(){
 }
 const enlaceVisita=()=>VIS?new URL('visita.html#v='+VIS.clave,location.href).href:'';
 function pideVisitas(){
-  if(!clave&&!visErr)visErr='Abra la plataforma con el enlace completo para ver las visitas.';
-  if(clave&&(!VIS&&!visErr||VIS&&Date.now()-VIS.t>60000))cargarVisitas();
+  if(!clave)return `<div class="card">Conectando con el servicio…</div>`;
+  if(!VIS&&!visCargando||VIS&&Date.now()-VIS.t>60000)cargarVisitas();
   return VIS?'':`<div class="card ${visErr?'warn':''}">${esc(visErr||'Cargando…')} ${visErr?'<button data-vr>Reintentar</button>':''}</div>`;
 }
+/* se conecta y carga solo: sin clave todavía espera; si falla, reintenta cada 12 s */
+setInterval(()=>{if(!clave||visCargando)return;const sec=seccion(UI.tab);if(!(sec==='visitas'||UI.tab==='plan'))return;if(!VIS||VIS.t&&Date.now()-VIS.t>(visErr?12000:60000))cargarVisitas()},3000);
 function vVform(){
   const falta=pideVisitas();if(falta)return falta;
   const u=enlaceVisita(),wa='https://wa.me/?text='+encodeURIComponent('Registre aquí cada visita a clientes: '+u);
   if(!TU.ini){TU.ini=true;tuCargar()}
-  return `<div class="card" id="tupanel">${tuHtml()}</div>
-  <div class="card vlogo"><img src="logo.jpg" alt="Distribuciones Johnson"><p><a class="boton grande" href="${esc(u)}" target="_blank" rel="noopener">📍 Registrar una visita ahora</a></p></div>
-  <div class="card lect" style="--c:#0f6b52"><h3>Enlace para los asesores externos</h3><p>Este enlace solo sirve para <b>registrar visitas</b>: no muestra ventas, comisiones ni cartera. Envíelo a cada asesor y pídale que lo guarde en la pantalla de inicio del celular.</p>
-  <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></p></div>`;
+  const hoy=hoyBog(),mias=VIS.registros.map(vfila).filter(x=>x.fh.startsWith(hoy)&&(!TU.nom||snm(x.asesor)===snm(TU.nom))),todasHoy=VIS.registros.map(vfila).filter(x=>x.fh.startsWith(hoy));
+  const ir=`visita.html#v=${VIS.clave}`;
+  return `<div id="tupanel">${tuHtml()}</div>
+  <a class="cta" href="${esc(u)}" target="_blank" rel="noopener" data-vnom><span>📍</span>Registrar una visita</a>
+  <div class="gx"><div class="m"><b>${mias.length}</b><small>Mis visitas hoy</small></div><div class="m"><b>${todasHoy.length}</b><small>Visitas del equipo hoy</small></div></div>
+  <details class="cmp"><summary>🔗 Enlace para los asesores externos</summary><p>Solo sirve para <b>registrar visitas y marcar turno</b>: no muestra ventas, comisiones ni cartera. Pídales guardarlo en la pantalla de inicio del celular.</p>
+  <p><input id="venlace" readonly value="${esc(u)}" style="width:100%"></p><p><button data-vc>Copiar enlace</button> <a class="boton" href="${esc(wa)}" target="_blank" rel="noopener">Enviar por WhatsApp</a></p></details>`;
 }
 const vfila=r=>({id:r[0],fh:String(r[1]),asesor:String(r[2]),cliente:String(r[3]),atiende:r[4],logro:r[5],pend:r[6],obs:r[7],lat:+r[8],lng:+r[9],prec:r[10],acc:String(r[13]??''),res:String(r[14]??''),prox:String(r[15]??'')});
 function vVlista(){

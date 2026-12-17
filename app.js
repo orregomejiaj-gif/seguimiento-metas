@@ -139,6 +139,15 @@ function gauge(s){
   <line x1="${pt(1,76)[0]}" y1="${pt(1,76)[1]}" x2="${pt(1,104)[0]}" y2="${pt(1,104)[1]}" stroke="#17241f" stroke-width="3"/><text x="${pt(1,114)[0]}" y="${pt(1,114)[1]}" text-anchor="middle">100%</text>
   <text x="${cx}" y="${cy-8}" text-anchor="middle" style="font-size:28px;font-weight:700;fill:#17241f">${s.meta?pct(s.pp):'—'}</text><text x="${cx}" y="${cy+12}" text-anchor="middle">proyección de cierre</text></svg><div style="text-align:center">${badge(s.est)}</div>`;
 }
+function gaugeAv(p){
+  const r=p.esp?p.venta/p.esp:0,e=estado(p.esp,p.venta),v=Math.min(r,1.3),R=90,cx=120,cy=110,pt=(f,r2=R)=>[cx-r2*Math.cos(Math.PI*f/1.3),cy-r2*Math.sin(Math.PI*f/1.3)];
+  const arc=(a,b)=>`M${pt(a)}A${R} ${R} 0 0 1 ${pt(b)}`,col={g:'#0ca30c',y:'#fab219',r:'#d03b3b',n:'#8a8f98'}[e[1]];
+  return `<svg viewBox="0 0 240 140" style="max-width:340px;display:block;margin:auto" role="img" aria-label="Llevamos ${pct(r)} de lo que deberíamos llevar">
+  <path d="${arc(0,1.3)}" fill="none" stroke="#e8edeb" stroke-width="18"/>${v>0?`<path d="${arc(0,v)}" fill="none" stroke="${col}" stroke-width="18"/>`:''}
+  <line x1="${pt(1,76)[0]}" y1="${pt(1,76)[1]}" x2="${pt(1,104)[0]}" y2="${pt(1,104)[1]}" stroke="#17241f" stroke-width="3"/><text x="${pt(1,114)[0]}" y="${pt(1,114)[1]}" text-anchor="middle">100%</text>
+  <text x="${cx}" y="${cy-8}" text-anchor="middle" style="font-size:28px;font-weight:700;fill:#17241f">${p.esp?pct(r):'—'}</text><text x="${cx}" y="${cy+12}" text-anchor="middle">de lo que deberíamos llevar</text></svg>
+  <div style="text-align:center"><span class="b ${e[1]}">${{g:'✓ Al día',y:'▲ Algo atrasado',r:'✕ Atrasado',n:'• Sin meta'}[e[1]]}</span><div class="nota" style="margin-top:6px">Llevamos <b>${money(p.venta)}</b> de <b>${money(p.esp)}</b></div></div>`;
+}
 function periodo(s){
   const dow=f=>(new Date(Math.round((f-25569)*864e5)).getUTCDay()+6)%7;
   const ini={dia:M.corte,semana:M.corte-dow(M.corte),mes:M.days[0].f}[UI.per];
@@ -892,6 +901,7 @@ function vDeber(){
   ${kpi('Deberíamos llevar',money(s.esp),pct(M.trans/M.total)+' del mes transcurrido ('+M.trans+' de '+M.total+' días hábiles)')}
   ${kpi('Llevamos',money(s.venta),s.esp?pct(s.venta/s.esp)+' de lo esperado':'—')}
   ${kpi(gap>=0?'Vamos adelante':'Vamos atrás',money(Math.abs(gap)),cum+' de '+ls.length+' asesores al día','' + (gap>=0?'g':'r'))}</div>
+  <h3>Cómo vamos frente a lo que deberíamos llevar <small>(a hoy, no al cierre)</small></h3><div class="gauges">${bloques(s.m).filter(p=>p.meta).map(p=>`<div class="card clic" ${atr(p)}><h3>${esc(p.p)}</h3>${gaugeAv(p)}</div>`).join('')}</div>
   <div class="card"><h3>Real frente a lo esperado, acumulado</h3>${lineasSVG([{n:'Real',c:'#2a78d6',v:D.map(d=>d.av)},{n:'Esperado',c:'#8a9a94',v:D.map(d=>d.ae),d:1}],D.map(d=>dlabel(d.f)),D.map(d=>d.past?d.f:''))}</div>
   <div class="card"><h3>Adelanto o atraso acumulado <small>(clic en un día para ver cómo íbamos)</small></h3>${diferencia(s)}</div>
   <div class="grid2"><div class="card"><h3>${UI.as?'La persona elegida':'Por área'}</h3>${marcas(bloques(s.m).map(p=>({...p})))}</div><div class="card"><h3>Por asesor, de más atrasado a más adelantado</h3>${marcas(ls.map(l=>({...l})).sort((a,b)=>a.venta/a.esp-b.venta/b.esp))}</div></div>

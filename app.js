@@ -1394,7 +1394,7 @@ function vTurnos(){
   <div class="card"><h3>🧭 Ubicación en vivo <small>(se actualiza sola cada 30 s · ${esc(tHora(TUR.ahora))})</small></h3>
   <div id="turmapa" style="height:380px;border-radius:12px;background:#e8eeec"></div>
   <p class="nota">La posición se recibe solo mientras el asesor está en turno con la página abierta. En break, almuerzo o fuera de turno el celular no la envía y el servicio la descarta. Si el celular se bloquea o cierra la página, el punto queda en la última posición y se ve “hace X min”.</p></div>
-  <div class="card"><h3>Estado de los asesores</h3><div class="sc"><table><tr><th>Asesor</th><th>Estado</th><th>Turno desde</th><th>Última señal</th><th>Precisión</th><th>Mapa</th></tr>${vivo.length?vivo.map(r=>{const sin=r[1]==='En turno'&&r[5]&&(ahoraMs-new Date(String(r[5]).replace(' ','T')+'-05:00').getTime())>10*6e4;return `<tr><td><b>${esc(r[0])}</b></td><td>${E[r[1]]||''} ${esc(r[1])}${sin?' <small style="color:#b02a2a">⚠ sin señal</small>':''}</td><td>${r[1]==='Fuera de turno'?'—':esc(tHora(r[6]))}</td><td>${esc(hace(r[5]))}</td><td>${r[4]?'±'+esc(r[4])+' m':'—'}</td><td>${r[2]?`<a href="https://www.google.com/maps?q=${r[2]},${r[3]}" target="_blank" rel="noopener">Ver mapa</a>`:'—'}</td></tr>`}).join(''):'<tr><td colspan="6">Nadie ha iniciado turno todavía.</td></tr>'}</table></div></div>
+  <div class="card"><h3>Estado de los asesores</h3><div class="sc"><table><tr><th>Asesor</th><th>Estado</th><th>Turno desde</th><th>Última señal</th><th>Precisión</th><th>Mapa</th></tr>${vivo.length?vivo.map(r=>{const sin=r[1]==='En turno'&&r[5]&&(ahoraMs-new Date(String(r[5]).replace(' ','T')+'-05:00').getTime())>10*6e4;return `<tr><td><b>${esc(r[0])}</b></td><td>${E[r[1]]||''} ${esc(r[1])}${sin?' <small style="color:#b02a2a">⚠ sin señal</small>':''}</td><td>${r[1]==='Fuera de turno'?'—':esc(tHora(r[6]))}</td><td>${esc(hace(r[5]))}</td><td>${r[4]?'±'+esc(r[4])+' m':'—'}</td><td>${r[2]?`<a href="https://www.google.com/maps?q=${r[2]},${r[3]}" target="_blank" rel="noopener">Ver mapa</a>`:'—'}${r[1]!=='Fuera de turno'&&esGestor()?` <button data-tc="${esc(r[0])}" style="margin-left:6px;background:#b02a2a;color:#fff;border:0;border-radius:8px;padding:5px 10px">⏹ Cerrar turno</button>`:''}</td></tr>`}).join(''):'<tr><td colspan="6">Nadie ha iniciado turno todavía.</td></tr>'}</table></div></div>
   <div class="card"><h3>Horas por día <small>(últimos 7 días)</small></h3><div class="sc"><table><tr><th>Día</th><th>Asesor</th><th>Inicio</th><th>Fin</th><th>Trabajado</th><th>Break</th><th>Almuerzo</th></tr>${res.length?res.map(o=>`<tr><td>${esc(o.dia===hoy?'Hoy':o.dia)}</td><td>${esc(o.a)}</td><td>${esc(tHora(o.ini))}</td><td>${o.fin?esc(tHora(o.fin)):(o.dia===hoy?'<small>en curso</small>':'<small style="color:#b02a2a">sin cerrar</small>')}</td><td><b>${tDur(o.tr)}</b></td><td>${tDur(o.br)}</td><td>${tDur(o.al)}</td></tr>`).join(''):'<tr><td colspan="7">Sin turnos registrados.</td></tr>'}</table></div></div>
   ${esGestor()?turConfig():''}`;
 }
@@ -1426,6 +1426,7 @@ function pintarMapaTurnos(){
 }
 setInterval(()=>{if(UI.tab==='turnos'&&!document.hidden&&clave)cargarTurnos()},30000);
 document.addEventListener('click',async e=>{
+  const tc=e.target.closest('[data-tc]');if(tc){const n=tc.dataset.tc;if(!confirm('¿Cerrar el turno de '+n+'? Úselo cuando el asesor no pudo marcar el fin (celular descargado, sin señal…). Quedará registrado que lo cerró usted.'))return;tc.disabled=true;try{await enviarK({accion:'turno_cerrar',asesor:n});TUR=null;cargarTurnos()}catch(er){alert('No se pudo cerrar el turno: '+er.message);tc.disabled=false}return}
   if(e.target.closest('[data-tr]')){turErr='';TUR=null;cargarTurnos();render(true)}
   const b=e.target.closest('[data-ths]');if(b){
     const lista=[...document.querySelectorAll('[data-th]:checked')].map(x=>x.dataset.th);
@@ -1437,16 +1438,19 @@ document.addEventListener('click',async e=>{
 /* ========== mi turno (gestión externa): inicio, break, almuerzo y fin con ubicación en vivo ========== */
 const TU={est:'Fuera de turno',desde:'',hab:null,lista:[],ult:0,pos:null,w:null,wl:null,msg:'',nom:'',ini:false,ocup:false};
 const snm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
-const tuNom=()=>{if(TU.nom)return TU.nom;try{const g=localStorage.getItem('turnoNom');if(g)return g}catch{}return YO&&YO.nombre&&!/llave/i.test(YO.nombre)?YO.nombre:''};
+const personal=()=>YO&&YO.nombre&&!/llave/i.test(YO.nombre);
+const tuNom=()=>{if(personal())return TU.nom||YO.nombre;if(TU.nom)return TU.nom;try{const g=localStorage.getItem('turnoNom');if(g)return g}catch{}return YO&&YO.nombre&&!/llave/i.test(YO.nombre)?YO.nombre:''};
 const tuLlamar=async d=>{const r=await fetch(SERV(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...d,v:VIS.clave})});if(!r.ok)throw new Error('red');return r.json()};
-function tuPintar(){const el=document.getElementById('tupanel');if(el)el.innerHTML=tuHtml()}
+function tuPintar(){const el=document.getElementById('tupanel');if(el)el.innerHTML=tuHtml();try{tuChip()}catch{}}
 async function tuCargar(){
   if(!VIS||!VIS.clave)return;
   const nom=tuNom();
   try{const r=await tuLlamar({accion:'turno_config',asesor:nom});TU.lista=r.asesores||[];
     const n=snm(nom),tk=n.split(' ').filter(Boolean);let x=TU.lista.find(y=>snm(y)===n);
     if(!x&&tk.length>=2){const c=TU.lista.filter(y=>{const t=snm(y).split(' ');return tk.every(w=>t.includes(w))});if(c.length===1)x=c[0]}
-    TU.hab=!!x;if(x){TU.nom=x;try{localStorage.setItem('turnoNom',x)}catch{}const e=await tuLlamar({accion:'turno_config',asesor:x});TU.est=e.estado||'Fuera de turno';TU.desde=e.desde||''}
+    TU.hab=!!x;
+    if(!x&&personal()&&esGestor()&&!TU.auto){TU.auto=true;await enviarK({accion:'turno_habilitados_guardar',asesores:[...TU.lista,YO.nombre]});return tuCargar()}
+    if(x){TU.nom=x;try{localStorage.setItem('turnoNom',x)}catch{}const e=await tuLlamar({accion:'turno_config',asesor:x});TU.est=e.estado||'Fuera de turno';TU.desde=e.desde||''}
     TU.msg=''}catch(e){TU.msg='No se pudo consultar el turno: '+(e.message==='red'?'sin conexión':e.message)}
   tuVigia();tuPintar();
 }
@@ -1479,11 +1483,32 @@ async function tuEvento(ev){
   catch(e){TU.msg='No se pudo registrar: '+(e.message==='red'||e.message==='Failed to fetch'?'sin conexión, intente de nuevo':e.message)}
   TU.ocup=false;await tuVigia();tuPintar();tuPing();
 }
+
+/* ----- barra superior: estado del turno y cerrar turno ----- */
+function tuChip(){
+  let c=document.getElementById('tchip');
+  if(!c){c=document.createElement('button');c.id='tchip';c.className='alt';const s=document.getElementById('salir');s.parentNode.insertBefore(c,s)}
+  if(!TU.hab){c.hidden=true;return}
+  c.hidden=false;c.className='alt tchip '+(TU.est==='En turno'?'en':TU.est==='Fuera de turno'?'':'pa');
+  c.innerHTML=TU.est==='Fuera de turno'?'▶ Iniciar turno':`${TU.est==='En turno'?'🟢':'⏸'} <b id="tchipc">${tuCrono()}</b> · ⏹ Cerrar turno`;
+}
+setInterval(()=>{const e=document.getElementById('tchipc');if(e)e.textContent=tuCrono()},1000);
+document.addEventListener('click',async e=>{
+  const c=e.target.closest('#tchip');if(!c)return;
+  if(TU.est==='Fuera de turno'){ir('vform');return}
+  if(confirm('¿Cerrar su turno ahora? Se detiene la ubicación y queda registrada la hora de fin.'))tuEvento('fin');
+});
+document.getElementById('salir').addEventListener('click',async e=>{
+  if(TU.hab&&TU.est!=='Fuera de turno'&&!TU.saliendo){e.stopImmediatePropagation();e.preventDefault();
+    if(!confirm('Tiene un turno abierto. ¿Cerrar el turno y salir?'))return;
+    await tuEvento('fin');if(TU.est!=='Fuera de turno')return;TU.saliendo=true;document.getElementById('salir').click()}
+},true);
 const tuCrono=()=>{if(!TU.desde||TU.est==='Fuera de turno')return '00:00:00';const t=new Date(TU.desde.replace(' ','T')+'-05:00').getTime(),s=Math.max(0,Math.floor((Date.now()-t)/1000));return [Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(x=>String(x).padStart(2,'0')).join(':')};
 setInterval(()=>{const e=document.getElementById('tucrono');if(e)e.textContent=tuCrono()},1000);
 function tuHtml(){
   if(!VIS||!VIS.clave)return '<div class="tu"><h3>⏱ Mi turno</h3><p class="sub">Cargando…</p></div>';
   if(TU.hab===null)return '<div class="tu"><h3>⏱ Mi turno</h3><p class="sub">Consultando…</p></div>';
+  if(!TU.hab&&personal())return `<div class="tu"><h3>⏱ Mi turno</h3><p class="est">Turno no habilitado</p><p class="sub">Su perfil (${esc(YO.nombre)}) no tiene el botón de turno. ${esGestor()?'Se activa solo; si no aparece, actualice la página.':'Pídale a la coordinación que lo habilite.'}</p><p class="nt">${esc(TU.msg)}</p></div>`;
   if(!TU.hab)return `<div class="tu"><h3>⏱ Mi turno</h3><p class="est">¿Quién es usted?</p><p class="sub">Escriba su nombre como aparece en la lista de asesores.</p><input id="tunom" value="${esc(tuNom())}" placeholder="Nombre y apellido"><button class="bt2" data-tunom>Buscar</button>${esGestor()?`<button class="bt2" data-tuhab style="background:rgba(255,255,255,.25);color:#fff">Habilitarme el turno</button>`:''}<p class="nt">${esc(TU.msg)}</p></div>`;
   const e=TU.est,d=TU.ocup?'disabled':'',b=(ev,i,t,c)=>`<button data-tu="${ev}" class="${c||''}" ${d}><span>${i}</span>${t}</button>`;
   const cls=e==='En turno'?'en':e==='Fuera de turno'?'':'pa';
@@ -1841,11 +1866,13 @@ document.addEventListener('click',e=>{
 });
 /* ========== visitas de asesores externos ========== */
 let VIS=null,visErr='',visCargando=false;
+let visT=0;
 async function cargarVisitas(){
-  if(visCargando)return;visCargando=true;
+  if(visCargando)return;visCargando=true;visT=Date.now();
   try{const d=await pedir({accion:'visitas'});if(!d.registros)throw new Error('El registro de visitas todavía no está activado.');VIS={...d,t:Date.now()};visErr=''}
   catch(e){visErr=e.message;VIS=VIS&&{...VIS,t:Date.now()}}
   visCargando=false;
+  if(VIS&&VIS.clave&&!TU.ini){TU.ini=true;tuCargar()}
   if((seccion(UI.tab)==='visitas'||UI.tab==='plan')&&!document.activeElement.matches('#view input'))render(true);
 }
 const enlaceVisita=()=>VIS?new URL('visita.html#v='+VIS.clave,location.href).href:'';
@@ -1855,7 +1882,7 @@ function pideVisitas(){
   return VIS?'':`<div class="card ${visErr?'warn':''}">${esc(visErr||'Cargando…')} ${visErr?'<button data-vr>Reintentar</button>':''}</div>`;
 }
 /* se conecta y carga solo: sin clave todavía espera; si falla, reintenta cada 12 s */
-setInterval(()=>{if(!clave||visCargando)return;const sec=seccion(UI.tab);if(!(sec==='visitas'||UI.tab==='plan'))return;if(!VIS||VIS.t&&Date.now()-VIS.t>(visErr?12000:60000))cargarVisitas()},3000);
+setInterval(()=>{if(!clave||visCargando||!M||(YO&&YO.rol==='asesor'))return;if(Date.now()-visT>(VIS?60000:visErr?12000:3000))cargarVisitas()},3000);
 function vVform(){
   const falta=pideVisitas();if(falta)return falta;
   const u=enlaceVisita(),wa='https://wa.me/?text='+encodeURIComponent('Registre aquí cada visita a clientes: '+u);

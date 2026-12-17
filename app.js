@@ -281,15 +281,16 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,top:vTop,cbuscar:vBuscar,bprod:vBProd,enlaces:vEnlaces,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,top:vTop,cbuscar:vBuscar,bprod:vBProd,enlaces:vEnlaces,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,turnos:vTurnos,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
+  if(UI.tab==='turnos')pintarMapaTurnos();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',prod:'🏆 Productos',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
   clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',top:'🏆 Top clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',enlaces:'🔗 Enlazar clientes',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
-  visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas'}]};
+  visitas:['Registrar visita','Asesores externos en la calle',{vform:'📍 Registrar visita',vlista:'🗂️ Visitas registradas',turnos:'🧭 Turnos en vivo'}]};
 const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
 /* en celular las gráficas anchas se deslizan de lado para que la letra se lea */
@@ -1355,6 +1356,83 @@ function vTop(solo){
   document.addEventListener('click',e=>{const t=e.target.closest('[data-tw],[data-tpg]');if(!t)return;
     if('tw' in t.dataset){UI.tw=+t.dataset.tw;UI.tp=0}else UI.tp=+t.dataset.tpg;render(true)});
 })();
+
+/* ========== turnos en vivo de asesores externos ========== */
+let TUR=null,turErr='',turCarg=false,turHab=null,turMapa=null,turCapa=null,turTimer=null;
+async function cargarTurnos(){
+  if(turCarg)return;turCarg=true;
+  try{const d=await pedir({accion:'turnos'});if(!d.envivo)throw new Error('El servicio todavía no tiene los turnos activados (falta actualizar el Apps Script).');TUR={...d,t:Date.now()};turErr='';if(!turHab)turHab=new Set(d.habilitados)}
+  catch(e){turErr=e.message}
+  turCarg=false;if(UI.tab==='turnos'&&!document.activeElement.matches('#view input,#view select'))render(true);
+}
+const tHora=s=>s?String(s).slice(11,16):'—';
+const tMin=(a,b)=>{const t=x=>new Date(String(x).replace(' ','T')+'-05:00').getTime();return Math.max(0,Math.round((t(b)-t(a))/6e4))};
+const tDur=m=>m<60?m+' min':Math.floor(m/60)+' h '+(m%60)+' min';
+/* horas trabajadas = tiempo en turno menos break y almuerzo, por asesor y día */
+function resumenTurnos(){
+  const por=new Map();
+  [...TUR.eventos].sort((a,b)=>String(a[1]).localeCompare(String(b[1]))).forEach(r=>{
+    const dia=String(r[1]).slice(0,10),k=r[2]+'|'+dia;let o=por.get(k);if(!o){o={a:r[2],dia,ini:null,fin:null,tr:0,br:0,al:0,ult:null,est:null};por.set(k,o)}
+    const ev=r[3],h=r[1];
+    if(o.est&&o.ult){const m=tMin(o.ult,h);if(o.est==='trabajo')o.tr+=m;else if(o.est==='break')o.br+=m;else if(o.est==='almuerzo')o.al+=m}
+    if(ev==='inicio'){o.ini=o.ini||h;o.est='trabajo'}else if(ev==='reanudar')o.est='trabajo';else if(ev==='break')o.est='break';else if(ev==='almuerzo')o.est='almuerzo';else{o.fin=h;o.est=null}
+    o.ult=h});
+  por.forEach(o=>{if(o.est&&o.ult){const m=tMin(o.ult,TUR.ahora);if(o.est==='trabajo')o.tr+=m;else if(o.est==='break')o.br+=m;else o.al+=m}});
+  return [...por.values()].sort((a,b)=>b.dia.localeCompare(a.dia)||a.a.localeCompare(b.a));
+}
+function vTurnos(){
+  if(!clave&&!YO)return `<div class="card warn">Abra la plataforma con su enlace completo para ver los turnos.</div>`;
+  if(!TUR||Date.now()-TUR.t>25000&&!turCarg)cargarTurnos();
+  if(!TUR)return `<div class="card ${turErr?'warn':''}">${esc(turErr||'Cargando turnos…')} ${turErr?'<button data-tr>Reintentar</button>':''}</div>`;
+  const E={'En turno':'🟢','Break':'⏸','Almuerzo':'🍽','Fuera de turno':'⚪'};
+  const ahoraMs=new Date(TUR.ahora.replace(' ','T')+'-05:00').getTime();
+  const hace=s=>{if(!s)return '—';const m=Math.round((ahoraMs-new Date(String(s).replace(' ','T')+'-05:00').getTime())/6e4);return m<1?'ahora':m<60?'hace '+m+' min':'hace '+Math.floor(m/60)+' h'};
+  const vivo=[...TUR.envivo].sort((a,b)=>(b[1]==='En turno')-(a[1]==='En turno')||String(a[0]).localeCompare(b[0]));
+  const en=vivo.filter(r=>r[1]==='En turno').length;
+  const res=resumenTurnos(),hoy=TUR.ahora.slice(0,10);
+  return `<div class="hero">${kpi('En turno',en,'Compartiendo ubicación ahora')}${kpi('En pausa',vivo.filter(r=>r[1]==='Break'||r[1]==='Almuerzo').length,'Break o almuerzo: sin ubicación')}${kpi('Con botón de turno',(TUR.habilitados||[]).length,'Asesores habilitados')}</div>
+  <div class="card"><h3>🧭 Ubicación en vivo <small>(se actualiza sola cada 30 s · ${esc(tHora(TUR.ahora))})</small></h3>
+  <div id="turmapa" style="height:380px;border-radius:12px;background:#e8eeec"></div>
+  <p class="nota">La posición se recibe solo mientras el asesor está en turno con la página abierta. En break, almuerzo o fuera de turno el celular no la envía y el servicio la descarta. Si el celular se bloquea o cierra la página, el punto queda en la última posición y se ve “hace X min”.</p></div>
+  <div class="card"><h3>Estado de los asesores</h3><div class="sc"><table><tr><th>Asesor</th><th>Estado</th><th>Turno desde</th><th>Última señal</th><th>Precisión</th><th>Mapa</th></tr>${vivo.length?vivo.map(r=>{const sin=r[1]==='En turno'&&r[5]&&(ahoraMs-new Date(String(r[5]).replace(' ','T')+'-05:00').getTime())>10*6e4;return `<tr><td><b>${esc(r[0])}</b></td><td>${E[r[1]]||''} ${esc(r[1])}${sin?' <small style="color:#b02a2a">⚠ sin señal</small>':''}</td><td>${r[1]==='Fuera de turno'?'—':esc(tHora(r[6]))}</td><td>${esc(hace(r[5]))}</td><td>${r[4]?'±'+esc(r[4])+' m':'—'}</td><td>${r[2]?`<a href="https://www.google.com/maps?q=${r[2]},${r[3]}" target="_blank" rel="noopener">Ver mapa</a>`:'—'}</td></tr>`}).join(''):'<tr><td colspan="6">Nadie ha iniciado turno todavía.</td></tr>'}</table></div></div>
+  <div class="card"><h3>Horas por día <small>(últimos 7 días)</small></h3><div class="sc"><table><tr><th>Día</th><th>Asesor</th><th>Inicio</th><th>Fin</th><th>Trabajado</th><th>Break</th><th>Almuerzo</th></tr>${res.length?res.map(o=>`<tr><td>${esc(o.dia===hoy?'Hoy':o.dia)}</td><td>${esc(o.a)}</td><td>${esc(tHora(o.ini))}</td><td>${o.fin?esc(tHora(o.fin)):(o.dia===hoy?'<small>en curso</small>':'<small style="color:#b02a2a">sin cerrar</small>')}</td><td><b>${tDur(o.tr)}</b></td><td>${tDur(o.br)}</td><td>${tDur(o.al)}</td></tr>`).join(''):'<tr><td colspan="7">Sin turnos registrados.</td></tr>'}</table></div></div>
+  ${esGestor()?turConfig():''}`;
+}
+function turConfig(){
+  const own=duenos(),g=new Map();own.forEach((o,v)=>{if(!g.has(o.a))g.set(o.a,[]);g.get(o.a).push(v)});
+  (TUR.habilitados||[]).forEach(h=>{if(![...own.keys()].some(v=>sinAc(v)===sinAc(h))){if(!g.has('Otros'))g.set('Otros',[]);g.get('Otros').push(h)}});
+  const sel=turHab||new Set(),marc=v=>[...sel].some(x=>sinAc(x)===sinAc(v));
+  const areas=[...g].sort((a,b)=>(/extern/i.test(b[0]))-(/extern/i.test(a[0]))||a[0].localeCompare(b[0]));
+  return `<div class="card lect" style="--c:#0f6b52"><h3>Quién tiene el botón de turno</h3><p>Solo los asesores marcados ven el botón en su pantalla de visitas (por defecto, los externos). Marque o quite a quien aplique y guarde. El asesor debe escribir su nombre igual al de esta lista; al abrir el formulario se lo completa solo.</p>
+  ${areas.map(([a,vs])=>`<details ${/extern/i.test(a)||vs.some(marc)?'open':''}><summary><b>${esc(a)}</b> <small>(${vs.filter(marc).length}/${vs.length})</small></summary><div style="display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0">${vs.sort().map(v=>`<label style="font-weight:400"><input type="checkbox" data-th="${esc(v)}" ${marc(v)?'checked':''}> ${esc(v)}</label>`).join('')}</div></details>`).join('')}
+  <p><button data-ths>💾 Guardar quién tiene el botón</button> <span id="thm"></span></p></div>`;
+}
+function pintarMapaTurnos(){
+  const el=document.getElementById('turmapa');if(!el||!TUR)return;
+  const dibujar=()=>{
+    if(turMapa&&turMapa._container!==el){turMapa.remove();turMapa=null}
+    if(!turMapa){turMapa=L.map(el).setView([6.25,-75.57],11);L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(turMapa);turCapa=L.layerGroup().addTo(turMapa)}
+    turCapa.clearLayers();const pts=[],col={'En turno':'#008300','Break':'#e8a317','Almuerzo':'#e8a317','Fuera de turno':'#8a9692'};
+    const tr=new Map();TUR.trazas.forEach(r=>{if(!tr.has(r[1]))tr.set(r[1],[]);tr.get(r[1]).push([+r[3],+r[4]])});
+    tr.forEach(l=>{if(l.length>1)L.polyline(l,{color:'#0f6b52',weight:2,opacity:.45,dashArray:'4 6'}).addTo(turCapa)});
+    TUR.envivo.forEach(r=>{if(!r[2]&&!r[3])return;const p=[+r[2],+r[3]];pts.push(p);
+      L.circleMarker(p,{radius:9,color:'#fff',weight:2,fillColor:col[r[1]]||'#8a9692',fillOpacity:.95}).bindTooltip(`<b>${esc(r[0])}</b><br>${esc(r[1])} · ${esc(tHora(r[5]))}`,{permanent:pts.length<=12,direction:'top',offset:[0,-8]}).addTo(turCapa)});
+    if(pts.length&&!turMapa._ajustado){turMapa.fitBounds(pts,{padding:[40,40],maxZoom:15});turMapa._ajustado=true}
+    setTimeout(()=>turMapa&&turMapa.invalidateSize(),50);
+  };
+  if(window.L)return dibujar();
+  if(!document.getElementById('leafcss')){const l=document.createElement('link');l.id='leafcss';l.rel='stylesheet';l.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(l)}
+  if(!window._leafCargando){window._leafCargando=true;const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';s.onload=()=>{window._leafCargando=false;pintarMapaTurnos()};s.onerror=()=>{window._leafCargando=false;el.innerHTML='<p style="padding:20px">No se pudo cargar el mapa. Use los enlaces “Ver mapa” de la tabla.</p>'};document.head.appendChild(s)}
+}
+setInterval(()=>{if(UI.tab==='turnos'&&!document.hidden&&clave)cargarTurnos()},30000);
+document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-tr]')){turErr='';TUR=null;cargarTurnos();render(true)}
+  const b=e.target.closest('[data-ths]');if(b){
+    const lista=[...document.querySelectorAll('[data-th]:checked')].map(x=>x.dataset.th);
+    b.disabled=true;$('#thm').textContent='Guardando…';
+    try{await enviarK({accion:'turno_habilitados_guardar',asesores:lista});turHab=new Set(lista);if(TUR)TUR.habilitados=lista;$('#thm').textContent='✓ Guardado: '+lista.length+' asesor(es) con botón de turno'}
+    catch(er){$('#thm').textContent='No se pudo guardar: '+er.message}b.disabled=false}
+});
 
 /* ========== comisiones por área (el líder va dentro de su punto) ========== */
 function fichaLider(lid){

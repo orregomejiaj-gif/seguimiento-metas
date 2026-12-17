@@ -10,12 +10,14 @@ button{font:inherit;font-weight:700;border-radius:12px;border:0;padding:14px;wid
 .op{display:flex;gap:10px;align-items:center;font-weight:400;margin:0 0 6px;padding:11px 12px;border:1px solid #c3cbc8;border-radius:10px}.op input{width:22px;height:22px;flex:none;margin:0;accent-color:#0f6b52}.op:has(input:checked){background:#e3f3ea;border-color:#0f6b52}
 select{width:100%;font:inherit;padding:12px;border:1px solid #c3cbc8;border-radius:10px;background:#fff}
 #gps{border-left:6px solid #eda100}#gps.ok{border-left-color:#008300}#gps.mal{border-left-color:#d03b3b}#gps b{display:block}#gps small{color:#5d6b66}
+#turno{border-left:6px solid #9aa5a1}#turno.en{border-left-color:#008300}#turno.pausa{border-left-color:#eda100}#turno b{display:block;font-size:17px}#turno small{color:#5d6b66;display:block;margin-top:2px}.tb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.tb button{margin-top:0}.tb .una{grid-column:1/-1}button.sec{background:#e8a317;color:#17241f}button.fin{background:#b02a2a}#aviso{font-size:13px;color:#5d6b66;margin-top:8px}
 #msg{font-weight:600}.ok{color:#0a6b0a}.mal{color:#b02a2a}.nota{font-size:13px;color:#5d6b66}
 </style></head>
 <body>
-<header><div class="marca"><img src="logo.jpg" alt="Distribuciones Johnson, desde 1993"><span class="ver">Versión 29<small>15 dic 2026</small></span></div><h1>Registrar visita</h1></header>
+<header><div class="marca"><img src="logo.jpg" alt="Distribuciones Johnson, desde 1993"><span class="ver">Versión 35<small>17 dic 2026</small></span></div><h1>Registrar visita</h1></header>
 <main>
 <div class="card" id="gps"><b id="gpst">Buscando su ubicación…</b><small id="gpsd">Se toma sola. La primera vez, toque “Permitir” cuando el celular pregunte.</small></div>
+<div class="card" id="turno" hidden><b id="tt">Turno</b><small id="td"></small><div class="tb" id="tbot"></div><p id="aviso"></p></div>
 <form class="card" id="f" autocomplete="off">
 <label for="asesor">Su nombre (asesor) <i>*</i></label><input id="asesor" required maxlength="80" autocomplete="name">
 <label for="cliente">Nombre del cliente visitado <i>*</i></label><input id="cliente" required maxlength="120">
@@ -99,5 +101,73 @@ if(!$('#asesor').value)$('#asesor').value=leer('asesorVisita','');
 addEventListener('online',pendientesEnvio);setInterval(pendientesEnvio,60000);
 if(!clave)msg('Abra el enlace completo que le compartieron.','mal');
 ubicar();pendientesEnvio();
+/* ===== turno: inicio / break / almuerzo / fin, con ubicación en vivo solo mientras está en turno ===== */
+const T={est:'Fuera de turno',desde:'',hab:false,vig:null,ult:0,wl:null};
+const nomT=()=>$('#asesor').value.trim();
+const eventosT=()=>leer('colaTurno',[]);
+async function llamarT(d){return mandar2({...d,v:clave,asesor:nomT()})}
+async function mandar2(d){const r=await fetch(SERV,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(d)});if(!r.ok)throw new Error('red');return r.json()}
+function pintarT(){
+  const c=$('#turno');c.hidden=!T.hab;if(!T.hab)return;
+  const e=T.est;c.className='card '+(e==='En turno'?'en':e==='Fuera de turno'?'':'pausa');
+  $('#tt').textContent=e==='En turno'?'🟢 En turno · compartiendo ubicación':e==='Break'?'⏸ En break · ubicación en pausa':e==='Almuerzo'?'🍽 En almuerzo · ubicación en pausa':'Fuera de turno';
+  $('#td').textContent=e==='Fuera de turno'?'Marque “Iniciar turno” al comenzar sus labores.':(T.desde?'Turno desde '+T.desde.slice(11,16):'')+(e==='En turno'&&T.ult?' · última señal '+new Date(T.ult).toLocaleTimeString('es-CO',{hour:'2-digit',minute:'2-digit'}):'');
+  const b=(ev,t,cls)=>`<button type="button" data-ev="${ev}" class="${cls||''}">${t}</button>`;
+  $('#tbot').innerHTML=e==='Fuera de turno'?b('inicio','▶ Iniciar turno','una'):e==='En turno'?b('break','⏸ Break','sec')+b('almuerzo','🍽 Almuerzo','sec')+b('fin','⏹ Fin de turno','fin una'):b('reanudar','▶ Volver a labores','una')+b('fin','⏹ Fin de turno','fin una');
+  $('#aviso').textContent=e==='En turno'?'Mantenga esta página abierta con la pantalla encendida: si el celular la bloquea o cambia de aplicación, la ubicación puede dejar de enviarse hasta que vuelva.':'La ubicación no se toma ni se envía en este estado.';
+}
+async function cargarT(){
+  if(!clave||!SERV){T.hab=false;pintarT();return}
+  try{const r=await mandar2({accion:'turno_config',v:clave,asesor:nomT()});
+    const lista=r.asesores||[];
+    if(!$('#lasesores')){$('#asesor').setAttribute('list','lasesores');$('#asesor').insertAdjacentHTML('afterend','<datalist id="lasesores"></datalist>')}
+    $('#lasesores').innerHTML=lista.map(x=>`<option value="${x.replace(/"/g,'')}">`).join('');
+    const n=sn(nomT()),tk=n.split(' ').filter(Boolean);
+    let x=lista.find(y=>sn(y)===n);
+    if(!x&&tk.length>=2){const c=lista.filter(y=>{const t=sn(y).split(' ');return tk.every(w=>t.includes(w))});if(c.length===1)x=c[0]}
+    T.hab=!!x;
+    if(x){if(x!==nomT()){$('#asesor').value=x;guardar('asesorVisita',x)}
+      const e=await mandar2({accion:'turno_config',v:clave,asesor:x});
+      if(!eventosT().length){T.est=e.estado||'Fuera de turno';T.desde=e.desde||''}guardar('turnoEst',{n:sn(x),e:T.est,d:T.desde})}
+  }catch{const g=leer('turnoEst',null);if(g&&g.n===sn(nomT())){T.hab=true;T.est=g.e;T.desde=g.d}}
+  pintarT();vigiaT();
+}
+const sn=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+/* envío con cola: los eventos nunca se pierden por falta de señal */
+async function vaciarT(){
+  let cola=eventosT();
+  try{while(cola.length){const x=cola[0];const r=await mandar2(x);if(r.error==='permiso'){T.hab=false;pintarT()}
+    if(r.estado&&cola.length===1){T.est=r.estado;guardar('turnoEst',{n:sn(nomT()),e:T.est,d:T.desde})}
+    cola=eventosT().slice(1);guardar('colaTurno',cola)}
+    pintarT()}catch{}
+}
+async function evento(ev){
+  if(!nomT())return;
+  const ahora=pos&&Date.now()-pos.timestamp<180000?pos:null;
+  if(!ahora&&ev==='inicio'){$('#aviso').textContent='Espere a que la ubicación esté lista (arriba) y vuelva a tocar.';ubicar();return}
+  const c=ahora?ahora.coords:{latitude:0,longitude:0,accuracy:0};
+  const d={accion:'turno_evento',v:clave,asesor:nomT(),evento:ev,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),lat:c.latitude,lng:c.longitude,precision:c.accuracy,capturado:new Date().toLocaleString('es-CO')};
+  guardar('colaTurno',[...eventosT(),d]);
+  T.est={inicio:'En turno',reanudar:'En turno','break':'Break',almuerzo:'Almuerzo',fin:'Fuera de turno'}[ev];
+  if(ev==='inicio'){T.desde=new Date().toLocaleString('sv-SE',{timeZone:'America/Bogota'})}
+  guardar('turnoEst',{n:sn(nomT()),e:T.est,d:T.desde});pintarT();vigiaT();await vaciarT();T.ult=0;if(T.est==="En turno"&&pos)ping(pos);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ev]');if(b)evento(b.dataset.ev)});
+/* mientras NO esté en turno no se envía nada; en turno se envía cada ~60 s */
+function ping(p){
+  if(T.est!=='En turno'||!T.hab||Date.now()-T.ult<55000||eventosT().length)return;
+  T.ult=Date.now();
+  mandar2({accion:'turno_ping',v:clave,asesor:nomT(),lat:p.coords.latitude,lng:p.coords.longitude,precision:p.coords.accuracy}).then(r=>{if(r&&r.estado&&r.estado!==T.est){T.est=r.estado;pintarT()}else pintarT()}).catch(()=>{T.ult=0});
+}
+async function pantallaT(){
+  try{if(T.est==='En turno'&&T.hab&&'wakeLock'in navigator&&!T.wl){T.wl=await navigator.wakeLock.request('screen');T.wl.addEventListener('release',()=>T.wl=null)}
+    else if(T.est!=='En turno'&&T.wl){T.wl.release();T.wl=null}}catch{}
+}
+function vigiaT(){pantallaT();if(T.est==='En turno'&&pos)ping(pos)}
+setInterval(()=>{if(T.est==='En turno'&&T.hab&&pos&&!document.hidden)ping(pos)},30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){cargarT().then(vaciarT)}});
+$('#asesor').addEventListener('change',cargarT);
+addEventListener('online',vaciarT);
+cargarT().then(vaciarT);
 </script>
 </body></html>

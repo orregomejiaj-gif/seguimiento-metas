@@ -1331,27 +1331,27 @@ document.addEventListener('click',async e=>{
 
 /* ========== top clientes: del mejor al peor, con la escala de tiempo móvil ========== */
 function topDatos(){
-  const A=enAlcance(),n=nmes(),e=Math.min(UI.te==null?n-1:UI.te,n-1),w=UI.tw==null?3:UI.tw;
+  const A=enAlcance(),n=nmes(),e=Math.min(UI.te==null?n-1:UI.te,n-1),ts=Math.min(UI.ts==null?Math.max(e-2,0):UI.ts,e),w=0;
   const val=(c,a,b)=>{let s=0;for(let i=Math.max(a,0);i<=b&&i<n;i++)s+=c.mm[i].n;return s};
-  const ini=k=>w?k-w+1:0;
+  const ini=k=>ts;
   const rank=k=>{const L=A.map(c=>({c,v:val(c,ini(k),k)})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v||b.c.total-a.c.total);const m=new Map();L.forEach((x,i)=>m.set(x.c.k,{p:i+1,v:x.v}));return {L,m}};
-  return {A,n,e,w,rank,ini,val};
+  return {A,n,e,ts,w,rank,ini,val};
 }
 let TSL='';
 function vTop(solo){
   if(!HS)return sinHist;
-  const D=topDatos(),{n,e,w}=D,cur=D.rank(e),prev=e>0?D.rank(e-1):{L:[],m:new Map()},tot=sum(cur.L,x=>x.v),a0=D.ini(e);
+  const D=topDatos(),{n,e,ts,w}=D,cur=D.rank(e),prev=e>0?D.rank(e-1):{L:[],m:new Map()},tot=sum(cur.L,x=>x.v),a0=D.ini(e);
   let ac0=0;cur.L.forEach((x,i)=>{x.p=i+1;ac0+=x.v;x.ac=ac0});
   const nomT=c=>nomLimpio(c.t),q=(UI.tq||'').toLowerCase().split(/\s+/).filter(Boolean);
   const rows=cur.L.filter(x=>q.every(t=>(x.c.t+' '+(x.c.al||'')).toLowerCase().includes(t)));
   const PP=50,pags=Math.max(Math.ceil(rows.length/PP),1),pg=Math.min(UI.tp||0,pags-1);
-  const mf=k=>MES[k]+(k===n-1?'*':''),perT=(k)=>{const a=w?Math.max(k-w+1,0):0;return a===k?mf(k):mf(a)+' a '+mf(k)};
-  const camb=(id,p)=>{const o=prev.m.get(id);if(!o)return e===0?'—':'<span class="up">★ nuevo</span>';const d=o.p-p;return d>0?`<span class="up">▲ ${d}</span>`:d<0?`<span class="down">▼ ${-d}</span>`:'<span class="mut">＝</span>'};
-  const tabla=`<div class="sc"><table class="mx"><tr><th>Puesto</th><th style="text-align:left">Cambio</th><th style="text-align:left">Cliente</th><th>Comprado (${perT(e)})</th><th>% del total</th><th>% acumulado</th><th>Antes (${perT(Math.max(e-1,0))})</th><th>Variación</th><th>Estado</th><th>Lo atendió</th></tr>
+  const mf=k=>MES[k]+(k===n-1?'*':''),perT=(k)=>ts===k?mf(k):mf(ts)+' a '+mf(k);
+  const camb=(id,p)=>{const o=prev.m.get(id);if(!o)return e<=ts?'—':'<span class="up">★ nuevo</span>';const d=o.p-p;return d>0?`<span class="up">▲ ${d}</span>`:d<0?`<span class="down">▼ ${-d}</span>`:'<span class="mut">＝</span>'};
+  const tabla=`<div class="sc"><table class="mx"><tr><th>Puesto</th><th style="text-align:left">Cambio</th><th style="text-align:left">Cliente</th><th>Comprado (${perT(e)})</th><th>% del total</th><th>% acumulado</th><th>Antes (${e>ts?perT(e-1):'—'})</th><th>Variación</th><th>Estado</th><th>Lo atendió</th></tr>
   ${rows.slice(pg*PP,pg*PP+PP).map(x=>{const o=prev.m.get(x.c.k),var_=o&&o.v>0?x.v/o.v-1:null;return `<tr><td><b>${x.p}</b></td><td style="text-align:left;white-space:nowrap">${camb(x.c.k,x.p)}${o&&o.p!==x.p?` <small class="mut">(era ${o.p})</small>`:''}</td><td style="text-align:left"><a href="#" data-cli="${esc(x.c.k)}">${esc(nomT(x.c))}</a>${x.c.al?' 🔗':''}</td><td>${money(x.v)}</td><td>${tot?pct(x.v/tot):'—'}</td><td>${tot?pct(x.ac/tot):'—'}</td><td>${o?money(o.v):'—'}</td><td>${flecha(var_)}</td><td>${cbadge(x.c.est)}</td><td>${esc(x.c.v||'')}</td></tr>`}).join('')}</table></div>
   <div class="pag"><button data-tpg="${pg-1}" ${pg?'':'disabled'}>‹ Anterior</button><span>Página ${pg+1} de ${pags} · ${rows.length.toLocaleString('es-CO')} clientes · ${money(tot)} en el período</span><button data-tpg="${pg+1}" ${pg<pags-1?'':'disabled'}>Siguiente ›</button></div>`;
   /* gráfico de puestos de los 10 mejores a lo largo del tiempo */
-  const top10=cur.L.slice(0,10),k0=Math.max(0,e-11),ks=[];for(let k=k0;k<=e;k++)ks.push(k);
+  const top10=cur.L.slice(0,10),k0=Math.max(ts,e-11),ks=[];for(let k=k0;k<=e;k++)ks.push(k);
   const rk=new Map(ks.map(k=>[k,k===e?cur:D.rank(k)])),MAXP=15,W=900,H=320,L=34,R=230,B=26,X=i=>L+i*(W-L-R)/Math.max(ks.length-1,1),Y=p=>14+(Math.min(p,MAXP+1)-1)*(H-B-20)/MAXP;
   const bump=ks.length<2?'<p class="nota">Mueva la escala hasta un mes posterior a enero para ver cómo cambian los puestos.</p>':`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Puesto de los 10 mejores clientes mes a mes">
   ${[1,5,10,15].map(p=>`<line x1="${L}" x2="${W-R}" y1="${Y(p)}" y2="${Y(p)}" class="gr"/><text x="${L-8}" y="${Y(p)+4}" text-anchor="end">${p}</text>`).join('')}
@@ -1361,22 +1361,22 @@ function vTop(solo){
     return `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.5"/>${pts.filter(s=>s.p!=null).map(s=>`<circle cx="${X(s.i)}" cy="${Y(s.p)}" r="${s.p>MAXP?3:4.5}" fill="${s.p>MAXP?'#fff':col}" stroke="${col}" stroke-width="2" data-tip="${esc(nomLimpio(x.c.t))}|${perT(s.k)}: puesto ${s.p}|${money(s.v)}"/>`).join('')}<text x="${W-R+10}" y="${Y(pts.at(-1).p||MAXP+1)+4}" fill="currentColor">${x.p}. ${esc(corto(x.c.t,28))}</text>`}).join('')}</svg>`;
   const subes=cur.L.filter(x=>{const o=prev.m.get(x.c.k);return o&&o.p>x.p&&x.p<=50}).sort((a,b)=>(prev.m.get(b.c.k).p-b.p)-(prev.m.get(a.c.k).p-a.p)).slice(0,3),bajas=cur.L.filter(x=>{const o=prev.m.get(x.c.k);return o&&o.p<x.p&&o.p<=50}).sort((a,b)=>(b.p-prev.m.get(b.c.k).p)-(a.p-prev.m.get(a.c.k).p)).slice(0,3),nuevos=cur.L.filter(x=>!prev.m.has(x.c.k)).length;
   const lee=`<p class="lee">En <b>${perT(e)}</b> compraron ${cur.L.length.toLocaleString('es-CO')} clientes por ${money(tot)}. Los 10 primeros reúnen el <b>${tot?pct(sum(top10,x=>x.v)/tot):'—'}</b> del valor.${e>0?` Entre los 50 primeros, frente al período anterior: ${subes.length?'suben más '+subes.map(x=>`<b>${esc(corto(x.c.t,24))}</b> (+${prev.m.get(x.c.k).p-x.p})`).join(', ')+'; ':''}${bajas.length?'bajan más '+bajas.map(x=>`<b>${esc(corto(x.c.t,24))}</b> (−${x.p-prev.m.get(x.c.k).p})`).join(', ')+'; ':''}${nuevos} cliente(s) vuelven a aparecer o son nuevos.`:''}</p>`;
-  const pill=(k,t)=>`<button class="${(w||0)===k?'on':''}" data-tw="${k}">${t}</button>`;
+  const pill=(k,t)=>`<button class="${(k?e-ts+1===k:ts===0)?'on':''}" data-tw="${k}">${t}</button>`;
   TSL=perT(e);
   const cuerpo=`<div class="card">${lee}</div><div class="card"><h3>Puesto de los 10 mejores, mes a mes <small>(puesto 1 arriba · toque un punto)</small></h3>${bump}</div>
   <div class="card"><h3>Todos los clientes, del mejor al peor</h3><input type="search" id="tq" placeholder="Buscar en el ranking (nombre o NIT)" value="${esc(UI.tq||'')}" autocomplete="off" style="margin-bottom:8px">${tabla}</div>`;
   if(solo)return cuerpo;
-  return `<div class="card"><div class="pills" style="margin-bottom:8px"><b style="margin-right:6px">Ventana de tiempo:</b><span class="seg">${pill(1,'Un mes')}${pill(3,'Trimestre móvil')}${pill(6,'Semestre móvil')}${pill(0,'Acumulado desde enero')}</span></div>
-  <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Mover en el tiempo:</b><span>Ene</span><input type="range" id="tse" min="0" max="${n-1}" step="1" value="${e}" style="flex:1;min-width:200px"><span>${MES[n-1]}*</span><b id="tsl" style="min-width:150px">${perT(e)}</b></div>
-  <p class="nota" style="margin:8px 0 0">Mueva la barra para ver cómo estaba el ranking al cierre de cada mes. «Cambio» compara contra el mismo tipo de período que terminaba un mes antes. ${MES[n-1]}* es parcial (hasta el ${dlabel(M.corte)}). Los clientes enlazados cuentan como uno solo (🔗). Sigue los filtros de área y vendedor.</p></div>
+  return `<div class="card"><div class="pills" style="margin-bottom:8px"><b style="margin-right:6px">Atajos:</b><span class="seg">${pill(1,'Un mes')}${pill(3,'Trimestre móvil')}${pill(6,'Semestre móvil')}${pill(0,'Acumulado desde enero')}</span></div>
+  <div class="grow tl" style="max-width:640px"><div>Línea de tiempo · <b id="tsl">${perT(e)}</b></div><div class="dual" id="tdual" style="--a:${ts/Math.max(n-1,1)*100}%;--b:${e/Math.max(n-1,1)*100}%"><input type="range" id="tsd" min="0" max="${n-1}" value="${ts}" aria-label="Mes de partida"><input type="range" id="tse" min="0" max="${n-1}" value="${e}" aria-label="Mes final"></div><small class="tlh">Mueva la bolita izquierda para el mes de partida y la derecha para el mes final.</small></div>
+  <p class="nota" style="margin:8px 0 0">Elija el mes de partida y el mes final. «Cambio» compara contra el mismo período terminando un mes antes. ${MES[n-1]}* es parcial (hasta el ${dlabel(M.corte)}). Los clientes enlazados cuentan como uno solo (🔗). Sigue los filtros de área y vendedor.</p></div>
   <div id="topres">${cuerpo}</div>`;
 }
 (()=>{let tm;
   document.addEventListener('input',e=>{
-    if(e.target.id==='tse'){UI.te=+e.target.value;UI.tp=0;const r=$('#topres');if(r){r.innerHTML=vTop(1);$('#tsl').textContent=TSL}}
+    if(e.target.id==='tse'||e.target.id==='tsd'){const a=$('#tsd'),b=$('#tse'),nn=Math.max(+b.max,1);let s0=+a.value,e0=+b.value;if(e.target.id==='tsd'&&s0>e0)e0=s0;if(e.target.id==='tse'&&e0<s0)s0=e0;a.value=s0;b.value=e0;UI.ts=s0;UI.te=e0;UI.tp=0;const dd=$('#tdual');dd.style.setProperty('--a',s0/nn*100+'%');dd.style.setProperty('--b',e0/nn*100+'%');const r=$('#topres');if(r){r.innerHTML=vTop(1);$('#tsl').textContent=TSL}}
     else if(e.target.id==='tq'){UI.tq=e.target.value;UI.tp=0;clearTimeout(tm);tm=setTimeout(()=>{const r=$('#topres');if(r){r.innerHTML=vTop(1);const i=$('#tq');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}}},250)}});
   document.addEventListener('click',e=>{const t=e.target.closest('[data-tw],[data-tpg]');if(!t)return;
-    if('tw' in t.dataset){UI.tw=+t.dataset.tw;UI.tp=0}else UI.tp=+t.dataset.tpg;render(true)});
+    if('tw' in t.dataset){const k=+t.dataset.tw,ee=Math.min(UI.te==null?nmes()-1:UI.te,nmes()-1);UI.ts=k?Math.max(ee-k+1,0):0;UI.tp=0}else UI.tp=+t.dataset.tpg;render(true)});
 })();
 
 /* ========== turnos en vivo de asesores externos ========== */

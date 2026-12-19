@@ -300,13 +300,13 @@ function render(keep){
   pintarFiltros();
   const urg=alertas().filter(a=>a.sev===1).length;UI.urg=urg;
   pintarNav();
-  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,top:vTop,cbuscar:vBuscar,bprod:vBProd,enlaces:vEnlaces,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,turnos:vTurnos,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
+  $('#view').innerHTML={informe:vInforme,cresumen:vCartera,top:vTop,anios:vAnios,cbuscar:vBuscar,bprod:vBProd,enlaces:vEnlaces,ccontacto:vContacto,cventas:vVentas,alertas:vAlertas,diario:vDiario,ayer:vAyer,semanal:vSemanal,semanas:vSemanas,comp:vComp,prod:vProd,calidad:vCalidad,carta:vCarta,plan:vPlan,promesas:vPromesas,cierres:vCierres,accesos:vAccesos,vform:vVform,vlista:vVlista,turnos:vTurnos,kresumen:vKres,kclientes:vKcli,kvendedor:vKven,krevisar:vKrev,cequipo:vEquipo,cescala:vEscala,filtro:vFiltro,vamos:vVamos,deber:vDeber,proy:vProy,brechas:vBrechas,asesores:vAsesores,consultas:vConsultas,metas:vMetas}[hayMeta()&&seccion(UI.tab)==='meta'&&!['consultas','metas'].includes(UI.tab)?'filtro':UI.tab]();
   marcarSeleccion();
   graficasAnchas();
   if(UI.tab==='turnos')pintarMapaTurnos();
 }
 const SEC={meta:['Seguimiento de meta mensual','Cómo va el mes en curso',{vamos:'📍 Cómo vamos',deber:'🎯 Cómo deberíamos ir',proy:'📈 Proyección',brechas:'⚠️ Brechas',carta:'✉️ Carta de metas',alertas:'🔔 Alertas',diario:'📅 Día a día',ayer:'🕘 Días anteriores',semanal:'📆 Semanal',semanas:'🗓️ Lectura por semanas',comp:'📊 Comparativo',prod:'🏆 Productos',asesores:'👥 Asesores',informe:'🖨️ Informe',consultas:'🔎 Consultas',metas:'🎯 Meta diaria',calidad:'🩺 Calidad de datos'}],
-  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',top:'🏆 Top clientes',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',enlaces:'🔗 Enlazar clientes',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
+  clientes:['Comportamiento de clientes','Todo el año, cliente por cliente',{cresumen:'📊 Comportamiento clientes',top:'🏆 Top clientes',anios:'📅 Año contra año',cbuscar:'🔎 Buscar cliente',bprod:'📦 Buscar producto',enlaces:'🔗 Enlazar clientes',ccontacto:'📞 A quién contactar',cventas:'📈 Ventas por mes',plan:'🗺️ Plan de visitas'}],
   comisiones:['Comisiones','Cuánto se gana y cómo subir',{cequipo:'💰 Equipo por área',cescala:'🪜 Escala y simulador',cierres:'📚 Cierres de mes',accesos:'🔐 Accesos'}],
   cartera:['Cartera','Lo que nos deben los clientes',{kresumen:'📊 Resumen de cartera',kclientes:'👥 Clientes que deben',kvendedor:'🧑‍💼 Por vendedor y área',krevisar:'⚠️ Por revisar',promesas:'🤝 Promesas'}],
   visitas:['Gestión externa','Asesores externos en la calle',{vform:'⏱ Mi turno y visitas',vlista:'🗂️ Visitas registradas',turnos:'🧭 Turnos en vivo'}]};
@@ -314,8 +314,8 @@ const seccion=t=>Object.keys(SEC).find(k=>SEC[k][2][t]);
 const ultima={};
 /* en celular las gráficas anchas se deslizan de lado para que la letra se lea */
 function graficasAnchas(){
-  document.querySelectorAll('#view svg[viewBox]').forEach(g=>{const w=g.viewBox.baseVal.width;if(w<400||g.parentElement.classList.contains('gx'))return;
-    const c=document.createElement('div');c.className='gx '+(w>=800?'gxl':w>=500?'gxm':'gxs');g.before(c);c.append(g);if(g.querySelector('[data-mes]'))c.scrollLeft=c.scrollWidth});
+  document.querySelectorAll('#view svg[viewBox]').forEach(g=>{const w=g.viewBox.baseVal.width;if(w<400||g.parentElement.classList.contains('gxw'))return;
+    const c=document.createElement('div');c.className='gxw '+(w>=800?'gxl':w>=500?'gxm':'gxs');g.before(c);c.append(g);if(g.querySelector('[data-mes]'))c.scrollLeft=c.scrollWidth});
   document.querySelector('#sub .on')?.scrollIntoView({block:'nearest',inline:'center'});
 }
 function marcarSeleccion(){
@@ -601,17 +601,22 @@ function parseHist(buf){
   const wb=XLSX.read(buf,{type:'array',dense:true,cellFormula:false,cellHTML:false,cellText:false});
   const rows=[],V=[],T=[],P=[],iv=new Map(),it=new Map(),ip=new Map();
   const id=(arr,map,v)=>{let i=map.get(v);if(i===undefined){i=arr.push(v)-1;map.set(v,i)}return i};
+  const hojas=[];
   for(const name of wb.SheetNames){
-    const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});if(!a.length)continue;
+    const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});if(!a.length){hojas.push({name,n:0});continue}
     const H=a[0].map(h=>String(h||'').trim().toLowerCase()),col=n=>H.findIndex(h=>h.startsWith(n));
     const c=[col('vendedor'),col('fecha'),col('tercero'),col('descrip'),col('cantidad'),col('venta neta'),col('documento')];
-    if(c.slice(0,6).some(i=>i<0))continue;
+    if(c.slice(0,6).some(i=>i<0)){hojas.push({name,n:0,mal:1});continue}
+    const n0=rows.length;
     for(let k=1;k<a.length;k++){const r=a[k],v=r[c[0]],f=r[c[1]];if(!v||typeof f!=='number')continue;
       rows.push([id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]]),c[6]<0?'':String(r[c[6]]??'')])}
+    hojas.push({name,n:rows.length-n0});
   }
   if(!rows.length)throw new Error('No encontré ventas. Se necesitan las columnas Vendedor, Fecha, Tercero, Descripción, Cantidad y Venta Neta.');
-  return {rows,V,T,P};
+  return {rows,V,T,P,hojas};
 }
+let _hm=null;function hsMax(){if(_hm&&_hm.r===HS.rows)return _hm.v;let m=0;for(const r of HS.rows)if(r[1]>m)m=r[1];_hm={r:HS.rows,v:m};return m}
+
 async function loadHist(file){
   status('Leyendo el histórico, puede tardar unos segundos…');await new Promise(r=>setTimeout(r,60));
   try{HS=parseHist(new Uint8Array(await file.arrayBuffer()));HS.name=file.name;clKey='';
@@ -619,8 +624,8 @@ async function loadHist(file){
   catch(e){console.error(e);status('No se pudo leer el histórico: '+e.message,true);return false}
 }
 /* histórico (meses anteriores) + mes en curso */
-function todas(){
-  const mes=ym(M.corte),a=HS.rows.filter(r=>ym(r[1])<mes&&!M.subV.has(HS.V[r[0]])).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5],doc:r[6]}));
+function todas(todos){
+  const mes=ym(M.corte),y0=Math.floor(mes/12)*12,a=HS.rows.filter(r=>ym(r[1])<mes&&(todos||ym(r[1])>=y0)&&!M.subV.has(HS.V[r[0]])).map(r=>({v:HS.V[r[0]],f:r[1],t:HS.T[r[2]],d:HS.P[r[3]],q:r[4],n:r[5],doc:r[6]}));
   const b=a.concat(M.rows);
   if(ENL===null)cargarEnl();
   return LMAP.size?b.map(r=>{const g=LMAP.get(cid(r.t));return g&&r.t!==g.n?{...r,t:g.n}:r}):b;
@@ -734,7 +739,7 @@ function analisisCartera(a){
   <div class="grid2"><div class="card"><h3>Con qué frecuencia compran</h3>${fr.map(([t,c,p,k])=>`<div class="row" data-f="cf:${k}"><span>${t}</span>${bar(p,[0,'n'],null,pct(p))}<em>${c} clientes · ${pct(p)} de la venta</em></div>`).join('')}</div><div class="card"><h3>Concentración de la venta</h3>${conc.map(([t,p],i)=>`<div class="row" data-f="ft:${[10,50,200][i]}"><span>${t}</span>${bar(p,[0,'n'])}<em>${pct(p)}</em></div>`).join('')}</div></div>`;
 }
 const sinHist='<div class="card" style="text-align:center"><h3>Cargue el histórico de ventas</h3><p>Ponga en la carpeta de Drive el archivo de enero a noviembre (nombre con “historico” o “por_asesor”).</p><button data-hist>Seleccionar histórico</button></div>';
-const fuente=()=>`<p class="nota">Histórico hasta ${dlabel(Math.max(...HS.rows.map(r=>r[1])))} + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final. <button data-hist>Cambiar histórico</button></p>`;
+const fuente=()=>`<p class="nota">Histórico hasta ${dlabel(hsMax())} + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final. <button data-hist>Cambiar histórico</button></p>`;
 const o=(v,t,s)=>`<option value="${v}" ${String(s??'')===String(v)?'selected':''}>${t}</option>`;
 const buscador=()=>`<input type="search" id="cq" placeholder="Nombre, NIT o vendedor" value="${esc(UI.cq||'')}">`;
 document.addEventListener('click',e=>{
@@ -839,7 +844,7 @@ function vCalidad(){
   const sm=M.lineas.filter(l=>!l.meta&&!/vacante/i.test(l.n));add(sm.length?'avisa':'ok','Asesores sin meta',sm.length?sm.map(l=>l.n+' ('+l.p+')').join(', '):'Todos tienen meta','Sin meta no entran en el semáforo ni en comisiones.');
   add(dif(sum(M.lineas,l=>l.meta||0),sum(M.puntos,p=>p.meta||0))?'ok':'avisa','Metas de asesores = metas de áreas',dif(sum(M.lineas,l=>l.meta||0),sum(M.puntos,p=>p.meta||0))?money(sum(M.puntos,p=>p.meta||0)):'Asesores '+money(sum(M.lineas,l=>l.meta||0))+' vs áreas '+money(sum(M.puntos,p=>p.meta||0)),'Revise la hoja de metas.');
   const esc0=Object.entries(M.escala||{}).filter(([k])=>!SUB.test(k));add(esc0.length&&esc0.every(([,v])=>v.length)?'ok':'mal','Escala de comisiones',esc0.length?esc0.map(([k,v])=>k+': '+v.map(x=>Math.round(x[0]*100)+'%').join('/')).join(' · '):'No se leyó','Debe tener números en cada nivel (sin #REF!).');
-  if(HS){const ult=Math.max(...HS.rows.map(r=>r[1]));add(ym(ult)<ym(M.corte)-1?'avisa':'ok','Histórico de ventas',HS.rows.length.toLocaleString('es-CO')+' líneas · hasta '+dlabel(ult),'Debe incluir hasta el mes anterior.')}
+  if(HS){const ult=hsMax();add(ym(ult)<ym(M.corte)-1?'avisa':'ok','Histórico de ventas',HS.rows.length.toLocaleString('es-CO')+' líneas · hasta '+dlabel(ult),'Debe incluir hasta el mes anterior.')}
   if(CAR){const D=cdocs(['ka','kv','ke','ks','kc','kn']),hk=new Set(clientes().map(c=>c.k)),ck=[...new Set(D.map(d=>d.k))],sh=ck.filter(k=>!hk.has(k)),cl=cclientes(D),mix=cl.filter(c=>c.deuda>0&&c.favor<0);
     add(D.some(d=>!d.vence)?'mal':'ok','Cartera: facturas sin vencimiento',String(D.filter(d=>!d.vence).length),'Complete la fecha de vencimiento.');
     add(D.some(d=>d.a==='Sin área')?'avisa':'ok','Cartera: vendedores sin área',String(new Set(D.filter(d=>d.a==='Sin área').map(d=>d.v)).size),'Agregue el vendedor al Panel.');
@@ -982,7 +987,7 @@ const CCOL={'En riesgo':'#eb6834','Perdido':'#d03b3b','Comprando menos':'#eda100
 const CQUE={'En riesgo':'Pasó más del doble de su ciclo normal sin comprar. Llamar esta semana.','Perdido':'Más de 90 días sin comprar. Visitar y entender el motivo.','Comprando menos':'Sigue comprando, pero 40% o más por debajo de antes. Revisar precio, surtido y competencia.','Activo':'Compra con normalidad. Proteger y ofrecer venta cruzada.','Nuevo':'Primera compra este mes. Asegurar la segunda.','Ocasional':'Pocas compras, sin ciclo definido.'};
 const nit=(t,n=34)=>{t=String(t).replace(/^\d+\s*/,'');return t.length>n?t.slice(0,n-1)+'…':t};
 /* fin del histórico, si no llega al último día del mes */
-const corteHist=()=>{const u=Math.max(...HS.rows.map(r=>r[1]));return ym(u)===ym(u+4)&&ym(u)<ym(M.corte)?u:null};
+const corteHist=()=>{const u=hsMax();return ym(u)===ym(u+4)&&ym(u)<ym(M.corte)?u:null};
 const enlace=c=>`<a href="#" data-cli="${esc(c.k)}">${esc(nit(c.t,38))}</a>`;
 const tarjetas2=a=>{const tot=a.length||1;return `<div class="est">${CEST.map(([e,,i])=>{const x=a.filter(c=>c.est===e);return `<button class="${UI.ce===e?'on':''}" style="--c:${CCOL[e]}" data-est="${e}"><span><i>${i}</i>${e}</span><b>${x.length.toLocaleString('es-CO')}</b><small>${short(sum(x,c=>c.prom))} al mes · ${pct(x.length/tot)}</small><u style="width:${x.length/tot*100}%"></u></button>`}).join('')}</div>`};
 /* meses de cada cliente: nuevo, repite (compró el mes anterior) o regresa */
@@ -1329,6 +1334,46 @@ document.addEventListener('click',async e=>{
     await guardarEnl(ENL.map(x=>x.id===g.id?{...g,m,c:np?np.c:g.c,n:np?np.n:g.n}:x),'Se quitó el nombre del enlace.')}
 });
 
+
+/* ========== año contra año (hojas por año del histórico) ========== */
+function vAnios(){
+  if(!HS)return sinHist;
+  const mesA=ym(M.corte),yA=Math.floor(mesA/12),own=duenos(),cm=ym(M.corte)%12,cd=new Date(Math.round((M.corte-25569)*864e5)).getUTCDate();
+  const R=todas(true).filter(r=>{const o=own.get(r.v);return (!UI.ar||o?.a===UI.ar)&&(!UI.as||o?.k===UI.as)});
+  const info=r=>{const d=new Date(Math.round((r.f-25569)*864e5));return {y:d.getUTCFullYear(),m:d.getUTCMonth(),d:d.getUTCDate()}};
+  const anios=[...new Set(R.map(r=>Math.floor(ym(r.f)/12)))].sort();
+  const hojas=(HS.hojas||[]).map(h=>`<span class="b ${h.n?'g':'y'}">${esc(h.name)}: ${h.n?h.n.toLocaleString('es-CO')+' líneas':h.mal?'sin las columnas esperadas':'vacía'}</span>`).join(' ');
+  const cab=`${fuente()}<div class="card"><h3>Hojas leídas del histórico</h3><p>${hojas||'—'}</p></div>`;
+  if(anios.length<2)return cab+`<div class="card warn"><p>Para comparar años se necesita ventas de al menos dos años en el histórico. Hoy solo hay datos de <b>${anios.length?anios.map(a=>a):'ningún año'}</b>. Pegue el histórico de 2025 (y luego 2024) en su hoja del archivo, con las mismas columnas (Vendedor, Fecha, Tercero, Descripción, Cantidad, Venta Neta), y recargue.</p></div>`;
+  const mes={},ytd={},area={},cli={};
+  for(const r of R){const i=info(r),y=i.y;
+    (mes[y]=mes[y]||Array(12).fill(0))[i.m]+=r.n;
+    if(i.m<cm||(i.m===cm&&i.d<=cd)){ytd[y]=(ytd[y]||0)+r.n;
+      const o=own.get(r.v),a=o?.a||'(sin área actual)',x=area[a]=area[a]||{};x[y]=(x[y]||0)+r.n;
+      if(!anon(r.t)){const k=cid(r.t),c=cli[k]=cli[k]||{t:r.t};c[y]=(c[y]||0)+r.n}}}
+  const ys=anios.map(a=>String(a)),ya=String(yA),yp=String(yA-1),hayP=mes[yp]!=null;
+  const col=y=>PAL[ys.indexOf(String(y))%PAL.length];
+  const tot=y=>sum(mes[y]||[],x=>x),vr=(a,b)=>b>0?a/b-1:null;
+  const kp=`<div class="kpis">${kpi('Vendido '+ya+' hasta el '+dlabel(M.corte),money(ytd[ya]||0),'Mismo período '+yp+': '+money(ytd[yp]||0))}${kpi('Variación año contra año',flecha(vr(ytd[ya]||0,ytd[yp]||0)),'Del 01/01 al '+dlabel(M.corte)+' de cada año',(ytd[ya]||0)>=(ytd[yp]||0)?'g':'r')}${ys.map(y=>kpi('Total '+y,short(tot(y)),y===ya?'Año en curso (parcial)':'Año completo')).join('')}</div>`;
+  /* barras agrupadas por mes */
+  const W=900,H=260,L=40,B=26,top=Math.max(...ys.flatMap(y=>mes[y]),1)*1.1,gw=(W-L)/12,bw=Math.min(22,(gw-8)/ys.length);
+  const bars=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:300px" role="img" aria-label="Venta por mes y por año">${[0,.5,1].map(t=>`<line x1="${L}" x2="${W}" y1="${H-B-t*(H-B-14)}" y2="${H-B-t*(H-B-14)}" class="gr"/>`).join('')}${MES.map((m,i)=>`<text x="${L+i*gw+gw/2}" y="${H-8}" text-anchor="middle">${m}</text>`).join('')}${ys.map((y,j)=>mes[y].map((v,i)=>{const h=v/top*(H-B-14),x=L+i*gw+(gw-bw*ys.length)/2+j*bw;return v>0?`<rect x="${x}" y="${H-B-h}" width="${bw-2}" height="${h}" rx="3" fill="${col(y)}" data-tip="${y} · ${MES[i]}|${money(v)}"/>`:''}).join('')).join('')}</svg>`;
+  const leg=ys.map(y=>`<span style="margin-right:12px"><i style="display:inline-block;width:12px;height:12px;border-radius:3px;background:${col(y)};vertical-align:-1px"></i> ${y}</span>`).join('');
+  const filaM=MES.map((m,i)=>{const v=y=>mes[y]?.[i]||0,a=v(ya),p=v(yp),parcial=i===cm;return `<tr><td style="text-align:left">${m}${parcial?'*':''}</td>${ys.map(y=>`<td>${v(y)?money(v(y)):'—'}</td>`).join('')}<td>${a&&p&&!parcial?flecha(vr(a,p)):'—'}</td></tr>`}).join('');
+  const filaA=Object.entries(area).map(([a,x])=>({a,x,v:x[ya]||0,p:x[yp]||0})).sort((u,w)=>w.v-u.v).map(o=>`<tr><td style="text-align:left">${esc(o.a)}</td>${ys.map(y=>`<td>${o.x[y]?money(o.x[y]):'—'}</td>`).join('')}<td>${o.p?flecha(vr(o.v,o.p)):'—'}</td></tr>`).join('');
+  const L2=Object.values(cli),g=L2.map(c=>({t:c.t,a:c[ya]||0,p:c[yp]||0}));
+  const nuevos=g.filter(c=>c.a>0&&!c.p),perd=g.filter(c=>c.p>0&&!c.a),sub=g.filter(c=>c.a>0&&c.p>0).map(c=>({...c,d:c.a-c.p}));
+  const lista=(a,f)=>a.slice(0,10).map(c=>`<tr><td style="text-align:left">${esc(nomLimpio(c.t))}</td><td>${money(c.p)}</td><td>${money(c.a)}</td><td>${f(c)}</td></tr>`).join('')||'<tr><td colspan="4">Sin datos</td></tr>';
+  const tab=(h,rows)=>`<div class="sc"><table class="mx"><tr><th style="text-align:left">${h}</th><th>${yp}</th><th>${ya}</th><th>Diferencia</th></tr>${rows}</table></div>`;
+  return cab+kp+`<div class="card"><h3>Venta por mes, año contra año</h3><p class="nota">${leg}</p><div style="display:block;width:100%">${bars}</div></div>
+  <div class="grid2"><div class="card"><h3>Mes a mes</h3><div class="sc"><table class="mx"><tr><th style="text-align:left">Mes</th>${ys.map(y=>`<th>${y}</th>`).join('')}<th>${ya} vs ${yp}</th></tr>${filaM}<tr><td style="text-align:left"><b>Total</b></td>${ys.map(y=>`<td><b>${money(tot(y))}</b></td>`).join('')}<td>—</td></tr></table></div><p class="nota">*${MES[cm]} ${ya} es parcial (hasta el ${dlabel(M.corte)}); no se compara.</p></div>
+  <div class="card"><h3>Por área · del 01/01 al ${dlabel(M.corte)}</h3><div class="sc"><table class="mx"><tr><th style="text-align:left">Área</th>${ys.map(y=>`<th>${y}</th>`).join('')}<th>${ya} vs ${yp}</th></tr>${filaA}</table></div><p class="nota">El área se toma del vendedor actual; los vendedores que ya no están aparecen en «sin área actual».</p></div></div>
+  <div class="grid2"><div class="card"><h3>Clientes que más crecieron</h3>${tab('Cliente',lista([...sub].sort((x,y)=>y.d-x.d).filter(x=>x.d>0),c=>`<span class="up">+${money(c.d)}</span>`))}</div>
+  <div class="card"><h3>Clientes que más bajaron</h3>${tab('Cliente',lista([...sub].sort((x,y)=>x.d-y.d).filter(x=>x.d<0),c=>`<span class="down">${money(c.d)}</span>`))}</div></div>
+  <div class="grid2"><div class="card"><h3>Clientes nuevos frente a ${yp} <small>(${nuevos.length.toLocaleString('es-CO')} · ${short(sum(nuevos,c=>c.a))})</small></h3>${tab('Cliente',lista([...nuevos].sort((x,y)=>y.a-x.a),c=>`<span class="up">+${money(c.a)}</span>`))}</div>
+  <div class="card"><h3>Clientes que compraron en ${yp} y no en ${ya} <small>(${perd.length.toLocaleString('es-CO')} · ${short(sum(perd,c=>c.p))})</small></h3>${tab('Cliente',lista([...perd].sort((x,y)=>y.p-x.p),c=>`<span class="down">−${money(c.p)}</span>`))}</div></div>
+  <p class="nota">Compara el mismo período (del 01/01 al ${dlabel(M.corte)}) de cada año. No incluye Subdistribución ni consumidor final en el análisis de clientes. Sigue los filtros de área y vendedor.</p>`;
+}
 /* ========== top clientes: del mejor al peor, con la escala de tiempo móvil ========== */
 function topDatos(){
   const A=enAlcance(),n=nmes(),e=Math.min(UI.te==null?n-1:UI.te,n-1),ts=Math.min(UI.ts==null?Math.max(e-2,0):UI.ts,e),w=0;

@@ -618,7 +618,8 @@ function parseHist(buf,acc){
   if(!rows.length)throw new Error('No encontré ventas. Se necesitan las columnas Vendedor, Fecha, Tercero, Descripción, Cantidad y Venta Neta.');
   return A;
 }
-let _hm=null;function hsMax(){if(_hm&&_hm.r===HS.rows)return _hm.v;let m=0;for(const r of HS.rows)if(r[1]>m)m=r[1];_hm={r:HS.rows,v:m};return m}
+let _hm=null;function hsMax(){const y0=M?Math.floor(ym(M.corte)/12)*12:0,k=HS.rows.length+'|'+y0;if(_hm&&_hm.r===HS.rows&&_hm.k===k)return _hm.v;let m=0,g=0;for(const r of HS.rows){if(r[1]>g)g=r[1];if(r[1]>m&&ym(r[1])>=y0)m=r[1]}m=m||g;_hm={r:HS.rows,k,v:m};return m}
+const hsSinAnio=()=>!!(M&&HS&&!HS.rows.some(r=>ym(r[1])>=Math.floor(ym(M.corte)/12)*12));
 
 async function loadHist(files){
   files=[].concat(files);
@@ -745,7 +746,7 @@ function analisisCartera(a){
   <div class="grid2"><div class="card"><h3>Con qué frecuencia compran</h3>${fr.map(([t,c,p,k])=>`<div class="row" data-f="cf:${k}"><span>${t}</span>${bar(p,[0,'n'],null,pct(p))}<em>${c} clientes · ${pct(p)} de la venta</em></div>`).join('')}</div><div class="card"><h3>Concentración de la venta</h3>${conc.map(([t,p],i)=>`<div class="row" data-f="ft:${[10,50,200][i]}"><span>${t}</span>${bar(p,[0,'n'])}<em>${pct(p)}</em></div>`).join('')}</div></div>`;
 }
 const sinHist='<div class="card" style="text-align:center"><h3>Cargue el histórico de ventas</h3><p>Ponga en la carpeta de Drive el archivo de enero a noviembre (nombre con “historico” o “por_asesor”).</p><button data-hist>Seleccionar histórico</button></div>';
-const fuente=()=>`<p class="nota">Histórico hasta ${dlabel(hsMax())} + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final. <button data-hist>Cambiar histórico</button></p>`;
+const fuente=()=>`${HS&&HS.fallo&&HS.fallo.length?`<div class="card warn"><p><b>⚠ Faltan datos:</b> no se pudo descargar ${HS.fallo.map(esc).join(', ')}. Los informes pueden salir incompletos; se reintenta cada minuto.</p></div>`:''}${hsSinAnio()?`<div class="card warn"><p><b>⚠ El histórico no trae ventas del año en curso.</b> Los estados de clientes salen mal hasta que cargue el archivo del año actual (HISTORICO ${Math.floor(ym(M.corte)/12)}).</p></div>`:''}<p class="nota">Histórico hasta ${dlabel(hsMax())} + mes en curso hasta ${dlabel(M.corte)}. No incluye consumidor final. <button data-hist>Cambiar histórico</button></p>`;
 const o=(v,t,s)=>`<option value="${v}" ${String(s??'')===String(v)?'selected':''}>${t}</option>`;
 const buscador=()=>`<input type="search" id="cq" placeholder="Nombre, NIT o vendedor" value="${esc(UI.cq||'')}">`;
 document.addEventListener('click',e=>{
@@ -1912,7 +1913,8 @@ async function listar(){
   const r=await api(`${DRV}?q=${q}&orderBy=modifiedTime desc&pageSize=100&fields=files(id,name,mimeType,modifiedTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`);
   return (await r.json()).files||[];
 }
-async function bajar(f){
+async function bajar(f,n=3){for(let i=1;;i++){try{return await bajar1(f)}catch(e){if(i>=n)throw e;await new Promise(r=>setTimeout(r,1500*i))}}}
+async function bajar1(f){
   if(clave)return new File([Uint8Array.from(atob((await pedir({id:f.id})).base64),c=>c.charCodeAt(0))],f.name);
   const hoja=f.mimeType==='application/vnd.google-apps.spreadsheet';
   const url=hoja?`${DRV}/${f.id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`:`${DRV}/${f.id}?alt=media&supportsAllDrives=true`;
@@ -1931,7 +1933,8 @@ async function sincronizar(){
     if(!ocupado&&his&&M&&vistos.his!==hver){const fl=[],mal=[];
       for(const h of hiss){status('Descargando '+h.name+'…');try{fl.push(await bajar(h))}catch(e){console.error(e);mal.push(h.name)}}
       if(!fl.length)throw new Error('No se pudo descargar el histórico «'+mal[0]+'». Si el archivo trae varios años, Google no deja exportar archivos de más de 10 MB: guarde un archivo por año (histórico 2024, histórico 2025…) en la misma carpeta.');
-      if(await loadHist(fl)){vistos.his=hver;HS.fallo=mal;await copia('put','his',{files:fl.map(f=>({blob:f,name:f.name})),blob:fl[0],name:fl[0].name,ver:hver})}}
+      if(mal.length&&HS){status('No se pudo descargar «'+mal.join('», «')+'». Se mantienen los datos anteriores y se reintenta en un minuto.',true);throw new Error('No se pudo descargar «'+mal.join('», «')+'». Se mantienen los datos anteriores y se reintenta en un minuto.')}
+      if(await loadHist(fl)){vistos.his=mal.length?'':hver;HS.fallo=mal;await copia('put','his',{files:fl.map(f=>({blob:f,name:f.name})),blob:fl[0],name:fl[0].name,ver:hver})}}
     if(!ocupado&&car&&M&&vistos.car!==car.id+car.modifiedTime){const f=await bajar(car);if(await loadCartera(f)){vistos.car=car.id+car.modifiedTime;await copia('put','car',{blob:f,name:f.name,ver:vistos.car})}}
     if(M&&!ocupado)status(`${clave?'Conectado':'Drive conectado'} · ventas hasta el ${dlabel(M.max)} · archivo del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
   }catch(e){console.error(e);status(e.message,true);if(SERV()&&!M)aviso('No fue posible cargar la información',e.message)}

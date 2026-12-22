@@ -53,6 +53,7 @@ function parse(buf){
 }
 
 /* ---------- cálculos ---------- */
+const esEquipo=p=>/pelet|artes/i.test(String(p||''));
 const rate=(esc,c)=>(esc||[]).reduce((a,[t,p])=>c+1e-9>=t?p:a,0);
 const estado=(meta,proy)=>!meta?['Sin meta','n']:proy/meta>=M.verde?['En meta','g']:proy/meta>=M.amarillo?['En riesgo','y']:['Crítico','r'];
 function calc(meta,venta){
@@ -67,6 +68,11 @@ function model(sim){
   const puntos=M.puntos.map(p=>{const ls=lineas.filter(l=>l.p===p.p);
     const base=sum(M.lineas.filter(l=>l.p===p.p),l=>l.meta), cambio=sum(ls,l=>l.meta)-base;
     const r=calc(Math.max(p.meta+cambio,0),sum(M.rows.filter(x=>x.a===p.p),x=>x.n));
+    if(esEquipo(p.p)){ /* meta global: el punto cumple o no cumple; el pago se reparte por igual entre el equipo */
+      const mi=ls.filter(l=>l.meta&&!/vacante/i.test(l.n)),n=mi.length||1,esc_=M.escala[p.p];
+      const pool=r.meta?rate(esc_,r.av)*r.venta:0,poolx=r.meta?rate(esc_,r.pp)*r.proy:0;
+      for(const l of ls){const m=mi.includes(l);l.eq={n:mi.length,av:r.av,pp:r.pp,meta:r.meta,venta:r.venta,pool,poolx};l.com=m?pool/n:0;l.comx=m?poolx/n:0}
+    }
     r.com=sum(ls,l=>l.com);r.comx=sum(ls,l=>l.comx);
     const esLider=M.lider&&M.lider.punto===p.p&&r.meta;
     r.lider=esLider?rate(M.lider.esc,r.av)*r.venta:0;r.com+=r.lider;r.comx+=esLider?rate(M.lider.esc,r.pp)*r.proy:0;
@@ -205,14 +211,14 @@ function calor(lines){
 /* comisiones */
 function extraHTML(){
   const s=scope();if(!s.linea||!s.meta)return '';
-  const total=s.venta+UI.extra,av=total/s.meta,c=rate(M.escala[s.linea.p],av)*total;
-  return `<p>Si vendo <b>${money(UI.extra)}</b> más de lo que llevo, quedo en <b>${money(total)}</b> (${pct(av)} de la meta) y mi comisión sería <b style="font-size:22px">${money(c)}</b></p>`;
+  const q=s.linea.eq,total=(q?q.venta:s.venta)+UI.extra,av=total/(q?q.meta:s.meta),c=rate(M.escala[s.linea.p],av)*total/(q?q.n||1:1);
+  return q?`<p>Si el punto vende <b>${money(UI.extra)}</b> más, queda en <b>${money(total)}</b> (${pct(av)} de la meta global) y a cada integrante le tocaría <b style="font-size:22px">${money(c)}</b></p>`:`<p>Si vendo <b>${money(UI.extra)}</b> más de lo que llevo, quedo en <b>${money(total)}</b> (${pct(av)} de la meta) y mi comisión sería <b style="font-size:22px">${money(c)}</b></p>`;
 }
-function tiers(esc_,meta,venta,proy){
+function tiers(esc_,meta,venta,proy,n=1){
   if(!meta)return '<p>Sin meta asignada: no hay comisión calculable.</p>';
   if(!esc_.some(([,p])=>p))return '<p>El Excel no tiene porcentaje de comisión definido para esta área.</p>';
   const pp=venta/meta,act=esc_.filter(([t])=>pp+1e-9>=t).length-1;
-  return `<div class="sc"><table class="tiers"><tr><th>Si llego a</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>Ganaría</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel en que voy':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p)}</b></td></tr>`}).join('')}</table></div>`;
+  return `<div class="sc"><table class="tiers"><tr><th>Si llego a</th><th>Debo vender</th><th>Me falta</th><th>Por día desde hoy</th><th>% comisión</th><th>${n>1?'Ganaría c/u':'Ganaría'}</th></tr>${esc_.map(([t,p],i)=>{const req=t*meta,f=Math.max(req-venta,0);return `<tr class="${i===act?'on':''}"><td>${pct(t)}${i===act?' ← nivel en que voy':''}</td><td>${money(req)}</td><td>${money(f)}</td><td>${money(M.rest?f/M.rest:f)}</td><td>${(p*100).toLocaleString('es-CO',{maximumFractionDigits:2})}%</td><td><b>${money(req*p/n)}</b></td></tr>`}).join('')}</table></div>${n>1?`<small>Meta global del punto: si el punto cumple, la comisión total se reparte por igual entre ${n} personas. Si el punto no cumple, nadie comisiona.</small>`:''}`;
 }
 const lider=m=>m.puntos.find(p=>M.lider&&p.p===M.lider.punto);
 function vAsesores(){
@@ -293,8 +299,9 @@ function render(keep){
   $('#empty').hidden=true;$('#app').hidden=false;
   // cuadre contra el Excel: siempre con la última fecha y sin filtros
   const d0=UI.day,sn=UI.sinSub;UI.day=null;UI.sinSub=false;setDay();const all=model().t;UI.day=d0;UI.sinSub=sn;setDay();
-  const ok=Math.abs(all.venta-M.xl.venta)<2&&Math.abs(all.meta-M.xl.meta)<2&&Math.abs(all.proy-M.xl.proy)<2&&Math.abs(all.comx-M.xl.com)<2;
-  $('#check').className='b '+(ok?'g':'r');$('#check').textContent=ok?'✓ Cuadra con la hoja Panel':'⚠ No cuadra con Panel: recalcule y guarde el Excel';
+  const ok=Math.abs(all.venta-M.xl.venta)<2&&Math.abs(all.meta-M.xl.meta)<2&&Math.abs(all.proy-M.xl.proy)<2;
+  const comOk=Math.abs(all.comx-M.xl.com)<2,eqPts=M.puntos.some(p=>esEquipo(p.p));
+  $('#check').className='b '+(ok?'g':'r');$('#check').textContent=ok?(comOk||!eqPts?'✓ Cuadra con la hoja Panel':'✓ Cuadra (comisión de Peletería/Artesano por equipo)'):'⚠ No cuadra con Panel: recalcule y guarde el Excel';
   $('#corte').textContent=`${M.mesMeta?'Metas: '+M.mesMeta+(M.mesAviso.startsWith('⚠')?' '+M.mesAviso:'')+' · ':''}Corte ${dlabel(M.corte)} · día hábil ${M.trans} de ${M.total}`;
   if(!keep)filtros();
   pintarFiltros();
@@ -840,7 +847,7 @@ function vCalidad(){
   const A=M.rows,hoyF=hoy(),atraso=M.days.filter(d=>d.w>0&&d.f>M.max&&d.f<=hoyF).length;
   const all=(()=>{const d0=UI.day,sn=UI.sinSub;UI.day=null;UI.sinSub=false;setDay();const t=model().t;UI.day=d0;UI.sinSub=sn;setDay();return t})();
   const dif=(a,b)=>Math.abs(a-b)<2;
-  add(dif(all.venta,M.xl.venta)&&dif(all.meta,M.xl.meta)&&dif(all.proy,M.xl.proy)&&dif(all.comx,M.xl.com)?'ok':'mal','Cuadre contra la hoja Panel',dif(all.venta,M.xl.venta)?'Venta, meta, proyección y comisión coinciden':'No coincide: venta app '+money(all.venta)+' vs Panel '+money(M.xl.venta),'Si no cuadra: abra el Excel, deje que recalcule y guarde.');
+  add(dif(all.venta,M.xl.venta)&&dif(all.meta,M.xl.meta)&&dif(all.proy,M.xl.proy)&&(dif(all.comx,M.xl.com)||M.puntos.some(p=>esEquipo(p.p)))?'ok':'mal','Cuadre contra la hoja Panel',dif(all.venta,M.xl.venta)?'Venta, meta, proyección y comisión coinciden':'No coincide: venta app '+money(all.venta)+' vs Panel '+money(M.xl.venta),'Si no cuadra: abra el Excel, deje que recalcule y guarde.');
   add(atraso?'avisa':'ok','Ventas al día',atraso?'Faltan '+atraso+' día(s) hábil(es) por cargar (última venta: '+dlabel(M.max)+')':'Última venta cargada: '+dlabel(M.max),'Actualice la hoja ejecucion con las ventas más recientes.');
   const dset=new Set(A.map(r=>r.f)),sinV=M.days.filter(d=>d.w>0&&d.f<=M.max&&!dset.has(d.f));
   add(sinV.length?'avisa':'ok','Días hábiles sin ventas',sinV.length?sinV.map(d=>dlabel(d.f)).join(', '):'Ninguno','Verifique si falta cargar información de esos días.');
@@ -1745,7 +1752,7 @@ function vEquipo(){
   const s=scope(),ls=lineasVista(s.m),lid=lider(s.m),areas=puntosVista(s.m).filter(p=>!UI.as||ls.some(l=>l.p===p.p));
   const al100=p=>sum(s.m.lineas.filter(l=>l.p===p.p),l=>rate(M.escala[l.p],1)*l.meta)+(lid&&lid.p===p.p?rate(M.lider.esc,1)*p.meta:0);
   const comp=areas.map(p=>({n:p.p,a:p.com,b:al100(p)})),mx=Math.max(...comp.flatMap(x=>[x.a,x.b]),1),max=Math.max(...ls.map(l=>l.av||0),1);
-  const cerca=ls.map(l=>{const nx=(M.escala[l.p]||[]).find(([t,p])=>t>l.av+1e-9&&p);if(!nx||!l.meta||/vacante/i.test(l.n))return null;return {l,t:nx[0],extra:nx[0]*l.meta-l.venta,gana:nx[0]*l.meta*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
+  const vistoEq=new Set(),cerca=ls.map(l=>{const q=l.eq,av=q?q.av:l.av,mt=q?q.meta:l.meta,vt=q?q.venta:l.venta,nx=(M.escala[l.p]||[]).find(([t,p])=>t>av+1e-9&&p);if(!nx||!mt||/vacante/i.test(l.n))return null;if(q){if(vistoEq.has(l.p))return null;vistoEq.add(l.p)}return {l:q?{...l,n:'Equipo '+l.p,av,meta:mt,venta:vt}:l,t:nx[0],extra:nx[0]*mt-vt,gana:nx[0]*mt*nx[1]}}).filter(x=>x&&x.extra>0).sort((a,b)=>a.extra/a.l.meta-b.extra/b.l.meta).slice(0,6);
   const dosP=`<div class="card"><h3>Dos panoramas de comisión <small>(una sola fórmula, dos puntos de partida)</small></h3><div class="sc"><table class="tiers"><tr><th>Área</th><th>🔵 Real: lo vendido a hoy</th><th>🟡 Proyectada: si mantenemos el ritmo</th><th>⚪ Si todos cumplen el 100%</th></tr>${comp.map(x=>{const p=areas.find(a=>a.p===x.n);return `<tr data-punto="${esc(x.n)}"><td>${esc(x.n)}</td><td>${money(x.a)}</td><td>${money(p?p.comx:0)}</td><td>${money(x.b)}</td></tr>`}).join('')}<tr class="tot"><td>Total</td><td>${money(sum(comp,x=>x.a))}</td><td>${money(sum(areas,p=>p.comx))}</td><td>${money(sum(comp,x=>x.b))}</td></tr></table></div><small>🔵 Es lo que ya se ganó con las ventas ejecutadas al ${dlabel(M.corte)}. 🟡 Es lo que pagaría el cierre del mes si se sostiene el ritmo de venta actual (es la cifra de la hoja Panel de Excel). Ninguna de las dos es el pago final: el pago real se define al cerrar el mes.</small></div>`;
   return `<div class="hero">${kpi('🔵 Comisión real a hoy · '+esc(s.name),money(s.com),'Sobre lo vendido al '+dlabel(M.corte))}${kpi('🟡 Comisión proyectada al cierre',money(s.comx),'Si se mantiene el ritmo actual · igual al Panel','y')}${kpi('Si cada uno cumple el 100%',money(sum(comp,x=>x.b)),UI.as?'Total del área':'Personas y líder')}${kpi('Personas que comisionan',ls.filter(l=>l.com>0).length+' de '+ls.length,'hoy · '+ls.filter(l=>l.comx>0).length+' al cierre proyectado')}</div>
   ${dosP}
@@ -1757,12 +1764,12 @@ function vEquipo(){
   <div class="card"><h3>Quiénes están más cerca de comisionar o subir de nivel</h3>${cerca.length?`<div class="sc"><table><tr><th>Asesor</th><th>Área</th><th>Lleva</th><th>Siguiente nivel</th><th>Le falta vender</th><th>Comisionaría</th></tr>${cerca.map(x=>`<tr data-line="${esc(x.l.key)}"><td>${esc(x.l.n)}</td><td>${esc(x.l.p)}</td><td>${pct(x.l.av)}</td><td>${pct(x.t)}</td><td>${money(x.extra)}</td><td><b>${money(x.gana)}</b></td></tr>`).join('')}</table></div>`:'<p>Nadie tiene un nivel superior pendiente.</p>'}</div>`;
 }
 function vEscala(){
-  const s=scope(),lid=lider(s.m),next=s.linea&&s.meta&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>s.av+1e-9&&p);
+  const s=scope(),lid=lider(s.m),q=s.linea&&s.linea.eq,Mq=q?q.meta:s.meta,Vq=q?q.venta:s.venta,Aq=q?q.av:s.av,nq=q?q.n||1:1,next=s.linea&&Mq&&(M.escala[s.linea.p]||[]).find(([t,p])=>t>Aq+1e-9&&p);
   if(!s.linea)return `<div class="card"><h3>Elija una persona</h3><div class="pills">${lineasVista(s.m).map(l=>`<button data-com="${esc(l.key)}">${esc(l.n)} · ${esc(l.p)}</button>`).join('')}</div></div>
     ${lid&&(!UI.ar||UI.ar===lid.p)?`<div class="card area" style="--c:${colorArea(lid.p)}"><h3>${esc(lid.p)}</h3>${fichaLider(lid)}</div>`:''}`;
-  return `<div class="hero">${kpi('🔵 Comisión real a hoy · '+esc(s.name),money(s.com),'Sobre lo vendido al '+dlabel(M.corte))}${kpi('🟡 Comisión proyectada al cierre',money(s.comx),'Proyecta '+(s.meta?pct(s.pp):'—')+' de la meta','y')}${kpi('Siguiente nivel',next?money(next[0]*s.meta*next[1]):'—',next?'Al llegar a '+pct(next[0])+': vender '+money(Math.max(next[0]*s.meta-s.venta,0))+' más':'No hay un nivel superior')}${kpi('Cumplimiento real',s.meta?pct(s.av):'—',money(s.venta)+(s.meta?' de '+money(s.meta):''))}</div>
+  return `<div class="hero">${kpi('🔵 Comisión real a hoy · '+esc(s.name),money(s.com),'Sobre lo vendido al '+dlabel(M.corte))}${kpi('🟡 Comisión proyectada al cierre',money(s.comx),'Proyecta '+(s.meta?pct(s.pp):'—')+' de la meta','y')}${kpi(q?'Siguiente nivel (c/u)':'Siguiente nivel',next?money(next[0]*Mq*next[1]/nq):'—',next?'Al llegar a '+pct(next[0])+': el punto debe vender '+money(Math.max(next[0]*Mq-Vq,0))+' más':'No hay un nivel superior')}${kpi(q?'Cumplimiento del punto (meta global)':'Cumplimiento real',Mq?pct(Aq):'—',money(Vq)+(Mq?' de '+money(Mq):''))}</div>
   <div class="grid2"><div class="card"><h3>Velocímetro</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vendo más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.venta,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
-  <div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
+  <div class="card"><h3>Mi escala de comisión</h3>${tiers(M.escala[s.linea.p]||[],Mq,Vq,s.proy,nq)}</div>`;
 }
 
 /* ========== filtro cruzado: toda gráfica, barra o fila filtra las demás ========== */
@@ -1855,7 +1862,7 @@ function vFiltro(){
 function personaHTML(){
   const s=scope();if(!s.linea)return '';
   return `<div class="grid2"><div class="card"><h3>${esc(s.name)}</h3>${gauge(s)}</div><div class="card"><h3>Simulador: ¿y si vende más?</h3><input type="range" id="extra" min="0" max="${Math.round(Math.max(s.meta*1.3-s.venta,s.meta*.3))}" step="500000" value="${UI.extra}"><div id="sim2">${extraHTML()}</div></div></div>
-  <div class="card"><h3>Escala de comisión de ${esc(s.linea.n)}</h3>${tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
+  <div class="card"><h3>Escala de comisión de ${esc(s.linea.n)}</h3>${s.linea.eq?tiers(M.escala[s.linea.p]||[],s.linea.eq.meta,s.linea.eq.venta,s.proy,s.linea.eq.n||1):tiers(M.escala[s.linea.p]||[],s.meta,s.venta,s.proy)}</div>`;
 }
 
 /* ========== conexión con Google Drive (solo lectura) ========== */

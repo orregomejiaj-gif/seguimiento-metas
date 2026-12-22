@@ -597,11 +597,11 @@ const MES=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Di
 const moDe=s=>ym(s)%12;
 const cid=t=>{const a=String(t).trim().split(/\s+/)[0];return /^\d{5,}/.test(a)?a:String(t).trim().toUpperCase()};
 const anon=t=>/consumidor final|^222222/i.test(t);
-function parseHist(buf){
+function parseHist(buf,acc){
   const wb=XLSX.read(buf,{type:'array',dense:true,cellFormula:false,cellHTML:false,cellText:false});
-  const rows=[],V=[],T=[],P=[],iv=new Map(),it=new Map(),ip=new Map();
+  const A=acc||{rows:[],V:[],T:[],P:[],iv:new Map(),it:new Map(),ip:new Map(),hojas:[],vis:new Set()};
+  const {rows,V,T,P,iv,it,ip,hojas}=A,antes=A.vis,nuevas=new Set();
   const id=(arr,map,v)=>{let i=map.get(v);if(i===undefined){i=arr.push(v)-1;map.set(v,i)}return i};
-  const hojas=[];
   for(const name of wb.SheetNames){
     const a=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:null});if(!a.length){hojas.push({name,n:0});continue}
     const H=a[0].map(h=>String(h||'').trim().toLowerCase()),col=n=>H.findIndex(h=>h.startsWith(n));
@@ -609,17 +609,23 @@ function parseHist(buf){
     if(c.slice(0,6).some(i=>i<0)){hojas.push({name,n:0,mal:1});continue}
     const n0=rows.length;
     for(let k=1;k<a.length;k++){const r=a[k],v=r[c[0]],f=r[c[1]];if(!v||typeof f!=='number')continue;
-      rows.push([id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]]),c[6]<0?'':String(r[c[6]]??'')])}
-    hojas.push({name,n:rows.length-n0});
+      const ln=[id(V,iv,v),Math.floor(f),id(T,it,String(r[c[2]]||'')),id(P,ip,String(r[c[3]]||'')),num(r[c[4]]),num(r[c[5]]),c[6]<0?'':String(r[c[6]]??'')];
+      if(acc){const q=ln.join('|');if(antes.has(q))continue;nuevas.add(q)}
+      rows.push(ln)}
+    hojas.push({name:(A.arch?A.arch+' › ':'')+name,n:rows.length-n0});
   }
+  nuevas.forEach(q=>antes.add(q));
   if(!rows.length)throw new Error('No encontré ventas. Se necesitan las columnas Vendedor, Fecha, Tercero, Descripción, Cantidad y Venta Neta.');
-  return {rows,V,T,P,hojas};
+  return A;
 }
 let _hm=null;function hsMax(){if(_hm&&_hm.r===HS.rows)return _hm.v;let m=0;for(const r of HS.rows)if(r[1]>m)m=r[1];_hm={r:HS.rows,v:m};return m}
 
-async function loadHist(file){
+async function loadHist(files){
+  files=[].concat(files);
   status('Leyendo el histórico, puede tardar unos segundos…');await new Promise(r=>setTimeout(r,60));
-  try{HS=parseHist(new Uint8Array(await file.arrayBuffer()));HS.name=file.name;clKey='';
+  try{let acc=files.length>1?{rows:[],V:[],T:[],P:[],iv:new Map(),it:new Map(),ip:new Map(),hojas:[],vis:new Set()}:null,r0=null;
+    for(const f of files){if(acc)acc.arch=f.name.replace(/\.xlsx?$/i,'').slice(0,40);const r=parseHist(new Uint8Array(await f.arrayBuffer()),acc);if(!acc)r0=r;await new Promise(r=>setTimeout(r,20))}
+    HS=r0||acc;delete HS.iv;delete HS.it;delete HS.ip;delete HS.vis;delete HS.arch;HS.name=files.map(f=>f.name).join(' + ');clKey='';
     status(`Histórico cargado: ${HS.rows.length.toLocaleString('es-CO')} líneas`);render();return true}
   catch(e){console.error(e);status('No se pudo leer el histórico: '+e.message,true);return false}
 }
@@ -1343,8 +1349,8 @@ function vAnios(){
   const info=r=>{const d=new Date(Math.round((r.f-25569)*864e5));return {y:d.getUTCFullYear(),m:d.getUTCMonth(),d:d.getUTCDate()}};
   const anios=[...new Set(R.map(r=>Math.floor(ym(r.f)/12)))].sort();
   const hojas=(HS.hojas||[]).map(h=>`<span class="b ${h.n?'g':'y'}">${esc(h.name)}: ${h.n?h.n.toLocaleString('es-CO')+' líneas':h.mal?'sin las columnas esperadas':'vacía'}</span>`).join(' ');
-  const cab=`${fuente()}<div class="card"><h3>Hojas leídas del histórico</h3><p>${hojas||'—'}</p></div>`;
-  if(anios.length<2)return cab+`<div class="card warn"><p>Para comparar años se necesita ventas de al menos dos años en el histórico. Hoy solo hay datos de <b>${anios.length?anios.map(a=>a):'ningún año'}</b>. Pegue el histórico de 2025 (y luego 2024) en su hoja del archivo, con las mismas columnas (Vendedor, Fecha, Tercero, Descripción, Cantidad, Venta Neta), y recargue.</p></div>`;
+  const cab=`${fuente()}<div class="card"><h3>Hojas leídas del histórico</h3><p>${hojas||'—'}</p>${HS.fallo&&HS.fallo.length?`<p class="nota" style="color:#b3261e">No se pudo descargar: ${HS.fallo.map(esc).join(', ')}. Si es un archivo con varios años, Google no deja exportarlo (máximo 10 MB): guarde un archivo por año en la carpeta.</p>`:''}</div>`;
+  if(anios.length<2)return cab+`<div class="card warn"><p>Para comparar años se necesita ventas de al menos dos años en el histórico. Hoy solo hay datos de <b>${anios.length?anios.map(a=>a):'ningún año'}</b>. Agregue el histórico de otro año (un archivo por año, o una hoja por año en un archivo de menos de 10 MB), con las mismas columnas (Vendedor, Fecha, Tercero, Descripción, Cantidad, Venta Neta).</p></div>`;
   const mes={},ytd={},area={},cli={};
   for(const r of R){const i=info(r),y=i.y;
     (mes[y]=mes[y]||Array(12).fill(0))[i.m]+=r.n;
@@ -1738,7 +1744,7 @@ const aviso=(t,p)=>{$('#empty h3').textContent=t;$('#empty p').textContent=p};
 async function arrancar(){
   if(SERV()){document.body.classList.add('auto');aviso('Cargando la información…','Se conecta automáticamente. La primera vez puede tardar un minuto.')}
   const s=store.get('tk',null),a=await copia('get','act'),h=await copia('get','his'),k=await copia('get','car');
-  if(a&&await load(new File([a.blob],a.name))){vistos.act=a.ver;$('#salir').hidden=false;if(h&&await loadHist(new File([h.blob],h.name)))vistos.his=h.ver;if(k&&await loadCartera(new File([k.blob],k.name)))vistos.car=k.ver;
+  if(a&&await load(new File([a.blob],a.name))){vistos.act=a.ver;$('#salir').hidden=false;if(h&&await loadHist(h.files?h.files.map(x=>new File([x.blob],x.name)):new File([h.blob],h.name)))vistos.his=h.ver;if(k&&await loadCartera(new File([k.blob],k.name)))vistos.car=k.ver;
     status(`Datos guardados del ${new Date(a.fecha).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}.${SERV()?'':' Pulse Conectar Drive para actualizar.'}`)}
   if(SERV()){
     if((clave=claveEnlace())){status('Conectando…');sincronizar()}
@@ -1781,11 +1787,14 @@ async function sincronizar(){
     if(clave&&!YO&&SERV())await identificar();
     if(YO&&YO.rol==='asesor'){await modoAsesor();return}
     const fs=(await listar()).filter(f=>/\.xls[xm]$/i.test(f.name)||f.mimeType==='application/vnd.google-apps.spreadsheet').sort((a,b)=>b.modifiedTime.localeCompare(a.modifiedTime));
-    const act=fs.find(f=>/seguimiento/i.test(f.name)), car=fs.find(f=>/cartera/i.test(f.name)&&f!==act), his=fs.find(f=>f!==act&&/hist[oó]ric|por_asesor|enero/i.test(f.name));
+    const act=fs.find(f=>/seguimiento/i.test(f.name)), car=fs.find(f=>/cartera/i.test(f.name)&&f!==act), hiss=fs.filter(f=>f!==act&&f!==car&&/hist[oó]ric|por_asesor|enero/i.test(f.name)),his=hiss[0],hver=hiss.map(f=>f.id+f.modifiedTime).join(',');
     if(!act)throw new Error('En la carpeta no hay un Excel cuyo nombre contenga "seguimiento"');
     const ocupado=playing||document.activeElement.matches('#view input:not([type=range]):not([type=checkbox]):not([type=radio])');
     if(!ocupado&&vistos.act!==act.id+act.modifiedTime){status('Descargando '+act.name+'…');const f=await bajar(act);if(await load(f)){vistos.act=act.id+act.modifiedTime;await copia('put','act',{blob:f,name:f.name,ver:vistos.act,fecha:act.modifiedTime})}}
-    if(!ocupado&&his&&M&&vistos.his!==his.id+his.modifiedTime){const f=await bajar(his);if(await loadHist(f)){vistos.his=his.id+his.modifiedTime;await copia('put','his',{blob:f,name:f.name,ver:vistos.his})}}
+    if(!ocupado&&his&&M&&vistos.his!==hver){const fl=[],mal=[];
+      for(const h of hiss){status('Descargando '+h.name+'…');try{fl.push(await bajar(h))}catch(e){console.error(e);mal.push(h.name)}}
+      if(!fl.length)throw new Error('No se pudo descargar el histórico «'+mal[0]+'». Si el archivo trae varios años, Google no deja exportar archivos de más de 10 MB: guarde un archivo por año (histórico 2024, histórico 2025…) en la misma carpeta.');
+      if(await loadHist(fl)){vistos.his=hver;HS.fallo=mal;await copia('put','his',{files:fl.map(f=>({blob:f,name:f.name})),blob:fl[0],name:fl[0].name,ver:hver})}}
     if(!ocupado&&car&&M&&vistos.car!==car.id+car.modifiedTime){const f=await bajar(car);if(await loadCartera(f)){vistos.car=car.id+car.modifiedTime;await copia('put','car',{blob:f,name:f.name,ver:vistos.car})}}
     if(M&&!ocupado)status(`${clave?'Conectado':'Drive conectado'} · ventas hasta el ${dlabel(M.max)} · archivo del ${new Date(act.modifiedTime).toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short'})}${his?'':' · sin histórico en la carpeta'} · revisado ${new Date().toLocaleTimeString('es-CO')}`);
   }catch(e){console.error(e);status(e.message,true);if(SERV()&&!M)aviso('No fue posible cargar la información',e.message)}

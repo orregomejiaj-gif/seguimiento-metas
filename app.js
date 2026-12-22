@@ -68,12 +68,15 @@ function model(sim){
   const puntos=M.puntos.map(p=>{const ls=lineas.filter(l=>l.p===p.p);
     const base=sum(M.lineas.filter(l=>l.p===p.p),l=>l.meta), cambio=sum(ls,l=>l.meta)-base;
     const r=calc(Math.max(p.meta+cambio,0),sum(M.rows.filter(x=>x.a===p.p),x=>x.n));
-    if(esEquipo(p.p)){ /* meta global: el punto cumple o no cumple; el pago se reparte por igual entre el equipo */
-      const mi=ls.filter(l=>l.meta&&!/vacante/i.test(l.n)),n=mi.length||1,esc_=M.escala[p.p];
+    let otC=0,otX=0;
+    if(esEquipo(p.p)){ /* meta global: el punto cumple o no cumple; el pago se reparte por igual entre las personas del equipo (incluida la fila «Otros») */
+      const mi=ls.filter(l=>!/vacante/i.test(l.n)),hayOt=mi.some(l=>/^otros$/i.test(l.n)),n=Math.max(mi.length+(hayOt?0:1),1),esc_=M.escala[p.p];
       const pool=r.meta?rate(esc_,r.av)*r.venta:0,poolx=r.meta?rate(esc_,r.pp)*r.proy:0;
-      for(const l of ls){const m=mi.includes(l);l.eq={n:mi.length,av:r.av,pp:r.pp,meta:r.meta,venta:r.venta,pool,poolx};l.com=m?pool/n:0;l.comx=m?poolx/n:0}
+      for(const l of ls){const m=mi.includes(l);l.eq={n,av:r.av,pp:r.pp,meta:r.meta,venta:r.venta,pool,poolx};l.com=m?pool/n:0;l.comx=m?poolx/n:0}
+      if(!hayOt){otC=pool/n;otX=poolx/n}
     }
-    r.com=sum(ls,l=>l.com);r.comx=sum(ls,l=>l.comx);
+
+    r.com=sum(ls,l=>l.com)+otC;r.comx=sum(ls,l=>l.comx)+otX;
     const esLider=M.lider&&M.lider.punto===p.p&&r.meta;
     r.lider=esLider?rate(M.lider.esc,r.av)*r.venta:0;r.com+=r.lider;r.comx+=esLider?rate(M.lider.esc,r.pp)*r.proy:0;
     return {...p,...r}});
